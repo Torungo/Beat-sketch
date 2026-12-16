@@ -5,7 +5,7 @@ A pocket drum machine and sample chopper for iPhone. Plain HTML, CSS and JavaScr
 ## Using it
 
 - **DRUMS / CHOP / LOOPS** changes what the pads do. Playback keeps running.
-- **Kit** (in DRUMS) switches between the electric and the acoustic hip-hop drums. Both use the same pad layout, so your patterns carry over. All loops in a project use the same kit.
+- **Kit** (in DRUMS) switches between the electric and the acoustic hip-hop drums (real recordings, all CC0: see `sounds/acoustic/CREDITS.md`). Both use the same pad layout, so your patterns carry over. All loops in a project use the same kit.
 - **LOOPS** turns the pads into 16 loops that share the same drums, chops and tempo. Tap one to switch; while playing, it changes at the end of the current loop. Record fills the loop shown at the bottom right of the screen (L1, L2 and so on).
 - **Song** (in LOOPS) chains loops: tap pads in the order they should play. Tap a step on the screen to pick it, then add after it, remove it, or play from it. **Play runs** chooses between the song and a single loop.
 - **Sample** loads an audio file and cuts it up: 16 equal slices, at the hits, or by tapping any pad while it plays (tap the waveform to jump ahead).

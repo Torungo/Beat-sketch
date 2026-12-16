@@ -92,9 +92,9 @@ export class Engine {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
     this.open();
     const sr = this.ctx.sampleRate;
-    this.kits = KITS.map(() => []);
-    this.kit(0);
-    this.others = [Promise.resolve(), this.background(1)];
+    this.kits = [KITS[0].sounds.map((k, i) => this.asSound(this.toBuffer([renderSound(i, sr)], sr))), []];
+    // The recorded kit is read from the phone's copy of the app. Each entry: a promise for whether that kit is ready.
+    this.ready = [Promise.resolve(true), this.load(1)];
     this.clicks = [false, true].map(a => this.toBuffer([renderClick(sr, a)], sr));
     const wake = () => this.wake();
     for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, wake, { capture: true, passive: true });
@@ -146,25 +146,21 @@ export class Engine {
     a.play().then(() => { this.tag = a; }, () => {});
   }
 
-  // One drum sound: { buffer, line }. Made on the spot if the background thread hasn't got to it.
-  sound(kit, i, samples) {
-    const sr = this.kits.sr ??= this.ctx.sampleRate;
-    if (!this.kits[kit][i]) { const buffer = this.toBuffer([samples ?? renderSound(kit, i, sr)], sr); this.kits[kit][i] = { buffer, line: outline(buffer) }; }
-    return this.kits[kit][i];
+  asSound(buffer) { return { buffer, line: outline(buffer) }; }
+  // One drum sound: { buffer, line }. The electric one stands in if a recording is missing.
+  sound(kit, i) { return this.kits[kit][i] ?? this.kits[0][i]; }
+  async load(kit) {
+    try {
+      const got = await Promise.all(KITS[kit].sounds.map(async k => {
+        const r = await fetch(k.url);
+        if (!r.ok) throw new Error(k.name);
+        return this.asSound(await this.ctx.decodeAudioData(await r.arrayBuffer()));
+      }));
+      this.kits[kit] = got;
+      this.onState('kit');
+      return true;
+    } catch { return false; }
   }
-  background(kit) {
-    return new Promise(done => {
-      const finish = () => { this.kit(kit); done(); }, late = setTimeout(finish, 5000);
-      const end = () => { clearTimeout(late); finish(); };
-      try {
-        const w = new Worker(new URL('kitworker.js', import.meta.url), { type: 'module' });
-        w.onmessage = ({ data }) => { this.sound(kit, data.i, data.x); if (data.i === 15) { w.terminate(); end(); } };
-        w.onerror = end;
-        w.postMessage({ kit, sr: this.kits.sr });
-      } catch { end(); }
-    });
-  }
-  kit(n) { for (let i = 0; i < 16; i++) this.sound(n, i); }
 
   toBuffer(channels, sr) {
     const b = this.ctx.createBuffer(channels.length, channels[0].length, sr);

@@ -104,10 +104,12 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button')
 
 // ---------- Kit page
 
-for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('click', () => {
+for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('click', async () => {
   const k = +el.dataset.kit;
   if (k === state.kit) return;
-  engine.kit(k); // already made, unless this is the first second after opening
+  if (!await engine.ready[k]) { // try again: the first opening may have lost its connection
+    if (!await (engine.ready[k] = engine.load(k))) { app.say("Couldn't load that kit", 4000); return; }
+  }
   app.edit(null, () => { state.kit = k; });
   app.say(KITS[k].name + ' kit');
 });
