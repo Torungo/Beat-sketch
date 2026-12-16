@@ -1,8 +1,8 @@
 import './pwa.js';
 import { app } from './app.js';
-import { KIT } from './drums.js';
+import { KITS } from './kits.js';
 import { Engine, cutVoice } from './engine.js';
-import { Lcd, outline } from './lcd.js';
+import { Lcd } from './lcd.js';
 import { $, slider, toggle } from './ui.js';
 import { mod } from './seq.js';
 
@@ -12,11 +12,12 @@ app.engine = new Engine(s => {
   if (s === 'interrupted' && !document.hidden) app.say('Tap to bring back the sound', 5000);
   app.dirty = true;
 });
-const engine = app.engine, lcd = new Lcd($('#lcd canvas')), kitLines = engine.kit.map(outline);
+const engine = app.engine, lcd = new Lcd($('#lcd canvas'));
+const drum = i => KITS[state.kit].sounds[i];
 
 // ---------- Pads
 
-const padEls = KIT.map((k, i) => {
+const padEls = Array.from({ length: 16 }, (_, i) => {
   const b = document.createElement('button');
   b.className = 'pad'; b.dataset.pad = i;
   b.innerHTML = `<span class="num">${i + 1}</span><span class="name"></span>`;
@@ -85,10 +86,13 @@ for (const t of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick', 'cont
 // 0 drums, 1 chop, 2 loops. Drums and chop are pad banks; loops is a view over the same project.
 const shown = () => app.loopsOn ? 2 : state.bank;
 export function showBank(b) {
+  const again = b === 0 && shown() === 0;
   app.showLoops(b === 2);
   if (b === 2) { app.changed(false); return; }
   state.bank = b;
-  if (b === 0 && app.page === 'sample') app.page = 'pad';
+  // Pressing DRUMS offers the two kits, unless you are in the middle of filtering or on the loop and file pages.
+  if (b === 0 && (again || ['sample', 'pad'].includes(app.page))) app.page = 'kit';
+  if (b === 1 && app.page === 'kit') app.page = 'pad';
   if (b === 1 && !app.sample) app.needSample?.();
   app.changed();
 }
@@ -97,6 +101,17 @@ app.page = 'pad';
 $('#bank').addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) showBank(+b.dataset.bank); });
 $('#bank').addEventListener('click', e => { const b = e.target.closest('button'); if (b && +b.dataset.bank !== shown()) showBank(+b.dataset.bank); });
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { app.page = b.dataset.page; app.changed(false); } });
+
+// ---------- Kit page
+
+for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('click', () => {
+  const k = +el.dataset.kit;
+  if (k === state.kit) return;
+  engine.kit(k); // already made, unless this is the first second after opening
+  app.edit(null, () => { state.kit = k; });
+  app.say(KITS[k].name + ' kit');
+});
+app.listeners.push(() => { for (const el of document.querySelectorAll('[data-kit]')) toggle(el, +el.dataset.kit === state.kit); });
 
 // ---------- Pad page
 
@@ -115,7 +130,7 @@ app.listeners.push(() => {
   for (const x of document.querySelectorAll('#bank button')) x.setAttribute('aria-checked', +x.dataset.bank === shown());
   for (const x of document.querySelectorAll('#tabs button')) {
     x.setAttribute('aria-selected', x.dataset.page === app.page);
-    x.hidden = app.loopsOn ? !['loops', 'song', 'file'].includes(x.dataset.page) : ['loops', 'song'].includes(x.dataset.page) || x.dataset.page === 'sample' && b === 0;
+    x.hidden = app.loopsOn ? !['loops', 'song', 'file'].includes(x.dataset.page) : ['loops', 'song'].includes(x.dataset.page) || x.dataset.page === (b ? 'kit' : 'sample');
   }
   for (const x of document.querySelectorAll('.page')) x.hidden = x.dataset.page !== app.page;
   padEls.forEach((el, i) => {
@@ -128,7 +143,7 @@ app.listeners.push(() => {
       return;
     }
     const p = state.pads[b][i], empty = b === 1 && (!app.sample || p.s === null);
-    const name = b === 0 ? KIT[i].name : empty ? '' : ((p.e - p.s) / 2 ** (p.pitch / 12)).toFixed(2) + ' s';
+    const name = b === 0 ? drum(i).name : empty ? '' : ((p.e - p.s) / 2 ** (p.pitch / 12)).toFixed(2) + ' s';
     el.querySelector('.name').textContent = name;
     el.classList.toggle('empty', empty); el.classList.toggle('sel', state.sel[b] === i);
     el.setAttribute('aria-label', `Pad ${i + 1}${name ? ', ' + (b ? 'slice, ' : '') + name : ', empty'}`);
@@ -146,7 +161,7 @@ app.clearFlashes = () => { flashes.length = 0; };
 
 function waveView() {
   const { bank } = state, i = state.sel[bank];
-  if (bank === 0) return { buffer: engine.kit[i], line: kitLines[i], from: 0, to: engine.kit[i].duration, id: 'kit' + i };
+  if (bank === 0) { const { buffer, line } = engine.sound(state.kit, i); return { buffer, line, from: 0, to: buffer.duration, id: 'kit' + state.kit + '.' + i }; }
   if (!app.sample) return null;
   const { buffer, line, id } = app.sample, [from, to] = app.view ? app.view() : [0, buffer.duration];
   return { buffer, line, from, to, id };
@@ -181,7 +196,7 @@ function frame() {
   lcd.draw({
     filter: fv, song: sv,
     bank: b, sel: i, bpm: state.bpm,
-    title: info ? info.title : b === 0 ? KIT[i].name : app.sample ? app.sample.name : 'No sample',
+    title: info ? info.title : b === 0 ? drum(i).name : app.sample ? app.sample.name : 'No sample',
     wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Load to pick a file'],
     slices: b ? state.pads[1] : null, heads: heads(now),
     zoom: b && app.sample ? state.zoom ? 'All' : 'Zoom' : null,

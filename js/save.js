@@ -35,8 +35,10 @@ addEventListener('pagehide', flush);
 async function apply(record, audio) {
   const { project } = record;
   const sample = project.sampleId && audio ? await makeSample(audio.id, audio.name, audio.bytes) : null;
+  const state = upgrade(project);
+  await app.engine.others[state.kit]; // so the first hit isn't late
   app.showLoops(false); app.songCursor = null;
-  Object.assign(app.state, upgrade(project));
+  Object.assign(app.state, state);
   app.sample = sample; app.history.length = 0; app.lastKey = null;
   app.project = { id: record.id, name: record.name };
   if (sample) stored.add(sample.id);

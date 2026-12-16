@@ -1,12 +1,12 @@
 // Shared project state, undo, and turning a pad into something playable.
-import { KIT } from './drums.js';
+import { KITS } from './kits.js';
 
 const filter = () => ({ ft: 0, fc: 50, fr: 15 }); // see filter.js
 const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false, ...filter() });
 export const LOOPS = 16;
 // Every loop plays the same pads, samples, tempo, quantize and swing.
 export const fresh = () => ({
-  bpm: 90, quant: [3, 3], swing: 50, overdub: true, metro: true,
+  bpm: 90, kit: 0, quant: [3, 3], swing: 50, overdub: true, metro: true,
   bank: 0, sel: [12, 0], zoom: false,
   pads: [Array.from({ length: 16 }, pad), Array.from({ length: 16 }, () => ({ ...pad(), s: null, e: null }))],
   loops: Array.from({ length: LOOPS }, () => ({ bars: 2, events: [] })),
@@ -31,7 +31,7 @@ const current = s => Object.defineProperties(s, Object.fromEntries(['bars', 'eve
 }])));
 
 // What undo restores. Where you are looking (loop, bank, selected pad, zoom) is left alone.
-const UNDOABLE = ['bpm', 'quant', 'swing', 'overdub', 'pads', 'loops', 'song', 'track'];
+const UNDOABLE = ['bpm', 'kit', 'quant', 'swing', 'overdub', 'pads', 'loops', 'song', 'track'];
 
 export const app = {
   state: current(fresh()),
@@ -80,8 +80,8 @@ export const app = {
     const p = this.state.pads[bank][i], rate = 2 ** (p.pitch / 12), gain = (p.vol / 100) ** 1.6;
     const base = { bank, pad: i, rate, gain, hold: undefined, rev: p.rev, filter: p.ft ? { ft: p.ft, fc: p.fc, fr: p.fr } : null };
     if (bank === 0) {
-      const buffer = this.engine.kit[i], len = buffer.duration;
-      return { ...base, buffer: p.rev ? reversed.get(this, 'd' + i, buffer, 0, len) : buffer, offset: 0, len, at: 0, group: KIT[i].choke ?? 'd' + i, fade: p.rev };
+      const buffer = this.engine.sound(this.state.kit, i).buffer, len = buffer.duration;
+      return { ...base, buffer: p.rev ? reversed.get(this, 'd' + i, buffer, 0, len) : buffer, offset: 0, len, at: 0, group: KITS[this.state.kit].sounds[i].choke ?? 'd' + i, fade: p.rev };
     }
     if (!this.sample || p.s === null) return null;
     const { buffer } = this.sample, len = p.e - p.s;

@@ -1,10 +1,10 @@
-// 16 drum sounds, calculated sample by sample. No audio files.
+// The electric kit: 16 drum machine sounds, calculated sample by sample. No audio files.
 // Pad order is reading order: pad 1 is top left, pad 16 is bottom right.
 
-const TAU = Math.PI * 2;
+export const TAU = Math.PI * 2;
 
 // Seeded noise, so the kit is identical on every launch.
-function noiseSource(seed) {
+export function noiseSource(seed) {
   let s = seed >>> 0;
   return () => {
     s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
@@ -13,7 +13,7 @@ function noiseSource(seed) {
   };
 }
 
-function biquad(type, freq, q, sr) {
+export function biquad(type, freq, q, sr) {
   const w = TAU * Math.min(freq, sr * 0.45) / sr, c = Math.cos(w), a = Math.sin(w) / (2 * q), n = 1 + a;
   let b0, b1, b2;
   if (type === 'hp') { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = b0; }
@@ -29,7 +29,7 @@ function biquad(type, freq, q, sr) {
   };
 }
 
-const decay = (t, d) => Math.exp(-t / d);
+export const decay = (t, d) => Math.exp(-t / d);
 
 // Sine whose pitch falls from hi to lo.
 function sweep(sr, lo, hi, fall) {
@@ -61,7 +61,7 @@ function hat(d, body) {
   };
 }
 
-export const KIT = [
+export const ELECTRIC = [
   { name: 'Conga', len: 0.5, peak: 0.75, make: (sr, n) => {
     const o = sweep(sr, 268, 330, 0.02), o2 = sweep(sr, 431, 500, 0.02), bp = biquad('bp', 1900, 1.2, sr);
     return t => o(t) * decay(t, 0.13) + 0.25 * o2(t) * decay(t, 0.05) + bp(n()) * 0.8 * decay(t, 0.008);
@@ -128,15 +128,6 @@ export const KIT = [
     return t => Math.tanh(2.6 * o(t) * decay(t, 0.62)) * Math.min(1, t / 0.0008);
   } },
 ];
-
-export function renderSound(i, sr) {
-  const k = KIT[i], N = Math.round(k.len * sr), out = new Float32Array(N), f = k.make(sr, noiseSource(7919 * (i + 1)));
-  let peak = 0;
-  for (let j = 0; j < N; j++) { const v = f(j / sr); out[j] = v; peak = Math.max(peak, Math.abs(v)); }
-  const g = k.peak / peak, fade = Math.round(N * 0.12);
-  for (let j = 0; j < N; j++) out[j] *= g * (j > N - fade ? (N - j) / fade : 1);
-  return out;
-}
 
 export function renderClick(sr, accent) {
   const N = Math.round(0.04 * sr), out = new Float32Array(N), f = accent ? 1760 : 1174;

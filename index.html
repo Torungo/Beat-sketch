@@ -28,6 +28,7 @@
       <button role="radio" data-bank="0">DRUMS</button><button role="radio" data-bank="1">CHOP</button><button role="radio" data-bank="2">LOOPS</button>
     </div>
     <div id="tabs" role="tablist" aria-label="Controls">
+      <button role="tab" data-page="kit">Kit</button>
       <button role="tab" data-page="sample">Sample</button>
       <button role="tab" data-page="pad">Pad</button>
       <button role="tab" data-page="filter">Filter</button>
@@ -44,6 +45,10 @@
       <div class="cell fader" id="pitch" tabindex="0"><span class="lab">Pitch</span><span class="val"></span></div>
       <button class="cell" id="rev"><span class="lab">Reverse</span><span class="val"></span></button>
       <button class="cell" id="hold"><span class="lab">Playback</span><span class="val"></span></button>
+    </div>
+    <div class="page two" data-page="kit">
+      <button class="cell" data-kit="0"><span class="lab">Drum machine</span><span class="val">Electric</span></button>
+      <button class="cell" data-kit="1"><span class="lab">Hip-hop drum set</span><span class="val">Acoustic</span></button>
     </div>
     <div class="page" data-page="sample">
       <button class="cell" id="load"><span class="lab">Audio file</span><span class="val">Load</span></button>

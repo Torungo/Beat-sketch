@@ -1,5 +1,7 @@
 // Web Audio: context life cycle, clock, voices.
-import { KIT, renderSound, renderClick } from './drums.js';
+import { renderClick } from './drums.js';
+import { KITS, renderSound } from './kits.js';
+import { outline } from './lcd.js';
 import { encodeWav } from './wav.js';
 import { makeFilter } from './filter.js';
 
@@ -90,7 +92,9 @@ export class Engine {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
     this.open();
     const sr = this.ctx.sampleRate;
-    this.kit = KIT.map((k, i) => this.toBuffer([renderSound(i, sr)], sr));
+    this.kits = KITS.map(() => []);
+    this.kit(0);
+    this.others = [Promise.resolve(), this.background(1)];
     this.clicks = [false, true].map(a => this.toBuffer([renderClick(sr, a)], sr));
     const wake = () => this.wake();
     for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, wake, { capture: true, passive: true });
@@ -141,6 +145,26 @@ export class Engine {
     a.src = URL.createObjectURL(encodeWav([new Float32Array(4410)], 44100)); a.loop = true; a.setAttribute('playsinline', '');
     a.play().then(() => { this.tag = a; }, () => {});
   }
+
+  // One drum sound: { buffer, line }. Made on the spot if the background thread hasn't got to it.
+  sound(kit, i, samples) {
+    const sr = this.kits.sr ??= this.ctx.sampleRate;
+    if (!this.kits[kit][i]) { const buffer = this.toBuffer([samples ?? renderSound(kit, i, sr)], sr); this.kits[kit][i] = { buffer, line: outline(buffer) }; }
+    return this.kits[kit][i];
+  }
+  background(kit) {
+    return new Promise(done => {
+      const finish = () => { this.kit(kit); done(); }, late = setTimeout(finish, 5000);
+      const end = () => { clearTimeout(late); finish(); };
+      try {
+        const w = new Worker(new URL('kitworker.js', import.meta.url), { type: 'module' });
+        w.onmessage = ({ data }) => { this.sound(kit, data.i, data.x); if (data.i === 15) { w.terminate(); end(); } };
+        w.onerror = end;
+        w.postMessage({ kit, sr: this.kits.sr });
+      } catch { end(); }
+    });
+  }
+  kit(n) { for (let i = 0; i < 16; i++) this.sound(n, i); }
 
   toBuffer(channels, sr) {
     const b = this.ctx.createBuffer(channels.length, channels[0].length, sr);
