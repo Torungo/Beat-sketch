@@ -5,6 +5,8 @@ import { place, mod } from './seq.js';
 const BG = '#1b2aa8', INK = '#eef3ff', MID = '#93a0f2', DIM = '#4756d0';
 const DOT = 2, HEAD = 12, STRIP = 13, FOOT = 10;
 
+const BOX = { w: 22, h: 16 }; // one song step, gap included
+
 const STEP = 512;
 // Coarse outline of a long buffer, so a zoomed-out view never has to read every frame.
 export function outline(buffer) {
@@ -49,6 +51,13 @@ export class Lcd {
   // Waveform area in page points, for touch.
   get wave() { return { top: HEAD * DOT, height: (this.h - HEAD - STRIP - FOOT - 2) * DOT, width: this.w * DOT }; }
 
+  // Song step under a touch, or null
+  stepAt(x, y) {
+    if (!this.steps) return null;
+    const c = Math.floor(x / DOT / BOX.w), l = Math.floor((y / DOT - HEAD) / BOX.h), { first, per, rows } = this.steps;
+    return c < 0 || c >= per || l < 0 || l >= rows ? null : first + l * per + c;
+  }
+
   // m: { bank, title, bpm, wave: { buffer, line, from, to, id } | null, empty: [lines], slices, sel, heads: [seconds],
   //      zoom, events, quant, swing, len, beat, status, foot, message }
   draw(m) {
@@ -56,7 +65,7 @@ export class Lcd {
     r(BG, 0, 0, w, h);
 
     // Top line: mode, name, tempo
-    const mode = m.bank ? 'CHOP' : 'DRUMS', mw = textWidth(mode) + 4;
+    const mode = m.song ? 'LOOPS' : m.bank ? 'CHOP' : 'DRUMS', mw = textWidth(mode) + 4;
     r(INK, 0, 0, mw, 9); g.fillStyle = BG; drawText(g, mode, 2, 1);
     const bpm = m.bpm + ' BPM', bx = w - textWidth(bpm);
     g.fillStyle = INK; drawText(g, bpm, bx, 1);
@@ -66,7 +75,25 @@ export class Lcd {
 
     // Waveform
     const top = HEAD, H = h - HEAD - STRIP - FOOT - 2, half = (H - 1) / 2, midY = top + Math.floor(half);
-    if (m.filter) {
+    if (m.song && m.song.steps.length) {
+      // The song, one numbered box per step, scrolled so the step that matters is in view
+      const { steps, cursor, at, part } = m.song, per = Math.floor((w + 2) / BOX.w), rows = Math.max(1, Math.floor((H + 2) / BOX.h));
+      const focus = Math.floor((at ?? cursor ?? steps.length - 1) / per), all = Math.ceil(steps.length / per);
+      const first = Math.max(0, Math.min(all - rows, focus - rows + 1 + (focus < all - 1 && rows > 1 ? 1 : 0))) * per;
+      this.steps = { first, per, rows };
+      for (let i = first; i < Math.min(steps.length, first + per * rows); i++) {
+        const X = (i - first) % per * BOX.w, Y = top + Math.floor((i - first) / per) * BOX.h, bw = BOX.w - 2, bh = BOX.h - 2, on = i === at;
+        r(on || i === cursor ? INK : MID, X, Y, bw, bh);
+        if (!on) r(BG, X + 1, Y + 1, bw - 2, bh - 2);
+        if (i === cursor) { r(INK, X + 1, Y + 1, bw - 2, 1); r(INK, X + 1, Y + bh - 3, bw - 2, 2); }
+        const s = String(steps[i] + 1);
+        g.fillStyle = on ? BG : INK; drawText(g, s, X + Math.round((bw - textWidth(s)) / 2), Y + 3);
+        if (on) r(BG, X + 2, Y + bh - 2, Math.round((bw - 4) * part), 1);
+      }
+    } else if (m.song) {
+      this.steps = null;
+      m.song.empty.forEach((s, i) => { g.fillStyle = i ? MID : INK; drawText(g, s, Math.round((w - textWidth(s)) / 2), Math.round(top + H / 2 - 9 + i * 11)); });
+    } else if (m.filter) {
       // Frequency response: left is low, right is high, 0 dB a third of the way down
       const { curve, marks, on } = m.filter, y = d => Math.round(top + Math.max(0, Math.min(H - 1, H * 0.34 - d * H / 52)));
       for (const [s, f] of marks) { const X = Math.round(f * (w - 1)); r(DIM, X, top, 1, H); g.fillStyle = MID; drawText(g, s, X + 3 + textWidth(s) > w ? X - 2 - textWidth(s) : X + 3, top); }
@@ -125,7 +152,7 @@ export class Lcd {
     for (const e of m.events) {
       if (e.t >= m.len) continue;
       const X = Math.min(w - 3, Math.round(mod(place(e.t, m.quant[e.b], m.swing), m.len) / m.len * w));
-      r(e.b === m.bank ? INK : MID, X, sy + (e.b ? 9 + (e.p >> 2) : e.p >> 1), 3, e.b ? 1 : 2);
+      r(m.song || e.b === m.bank ? INK : MID, X, sy + (e.b ? 9 + (e.p >> 2) : e.p >> 1), 3, e.b ? 1 : 2);
     }
     if (m.beat !== null && m.beat >= 0) r(INK, Math.min(w - 1, m.beat / m.len * w), sy, 1, STRIP);
 

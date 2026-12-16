@@ -1,5 +1,5 @@
 // Projects: every project saves itself as you work. Also backup files.
-import { app, fresh } from './app.js';
+import { app, fresh, upgrade } from './app.js';
 import { makeSample } from './chopui.js';
 import { run, get, all, tidy } from './store.js';
 
@@ -12,7 +12,7 @@ export function flush() {
   if (!loaded || !dirty) return queue;
   dirty = false;
   const { sample, project: { id, name } } = app, sid = sample?.id ?? null;
-  const record = { id, name, updated: Date.now(), project: { v: 2, ...app.plain(), sampleId: sid } };
+  const record = { id, name, updated: Date.now(), project: { v: 3, ...app.plain(), sampleId: sid } };
   const audio = sample && !stored.has(sid) ? { id: sid, name: sample.name, bytes: sample.bytes } : null;
   return queue = queue.then(() => run('readwrite', s => {
     s.put(record, 'p:' + id); s.put(id, 'current');
@@ -35,9 +35,8 @@ addEventListener('pagehide', flush);
 async function apply(record, audio) {
   const { project } = record;
   const sample = project.sampleId && audio ? await makeSample(audio.id, audio.name, audio.bytes) : null;
-  const f = fresh();
-  for (const k of Object.keys(f)) app.state[k] = project[k] ?? f[k];
-  app.state.pads = f.pads.map((bank, b) => bank.map((p, i) => ({ ...p, ...project.pads?.[b]?.[i] })));
+  app.showLoops(false); app.songCursor = null;
+  Object.assign(app.state, upgrade(project));
   app.sample = sample; app.history.length = 0; app.lastKey = null;
   app.project = { id: record.id, name: record.name };
   if (sample) stored.add(sample.id);
@@ -149,11 +148,13 @@ export async function restoreBackup(file) {
   for (const s of samples) { audio.push({ id: s.id, name: s.name, bytes: await file.slice(at, at + s.size).arrayBuffer() }); at += s.size; }
   if (at !== file.size) throw new Error('cut short');
   await flush();
+  // The same music, whichever version saved it and whatever was on the screen
+  const music = q => { const { bank, sel, zoom, cur, ...rest } = upgrade(q); return JSON.stringify([rest, q.sampleId]); };
   // Projects that are still here unchanged are skipped. Changed ones come back beside them, never on top.
   const here = new Map((await all()).map(p => [p.id, p])), add = [];
   for (const p of projects) {
     const mine = here.get(p.id);
-    if (mine && JSON.stringify(mine.project) === JSON.stringify(p.project)) continue;
+    if (mine && music(mine.project) === music(p.project)) continue;
     add.push(mine ? { ...p, id: newId(), name: p.name + ' (backup)' } : p);
   }
   const need = new Set(add.map(p => p.project.sampleId));

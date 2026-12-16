@@ -1,7 +1,7 @@
 :root {
   --shell: #bcc4c6; --shell-hi: #cdd4d5; --key: #e3e8e8; --key-edge: #8f999c; --ink: #23292c; --ink-2: #4b5559;
   --bezel: #22272a; --rubber: #42484b; --rubber-edge: #292e30;
-  --drums: #ff9147; --chop: #55c3f2; --rec: #d42a22;
+  --drums: #ff9147; --chop: #55c3f2; --loops: #8ed27a; --rec: #d42a22;
   --bank: var(--drums); --gap: 7px; --side: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
   --width: min(100vw, 460px);
   --clear: 0px; --top: calc(env(safe-area-inset-top) + var(--clear) + 14px);
@@ -27,12 +27,13 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
 
 #app {
   position: fixed; inset: 0; margin: 0 auto; width: var(--width);
-  display: grid; row-gap: 9px;
+  display: grid; row-gap: 9px; grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(calc(146px + var(--top)), 1fr) 38px 50px minmax(0, calc(var(--width) - 2 * var(--side))) 54px;
   padding-bottom: max(10px, env(safe-area-inset-bottom));
   background: linear-gradient(var(--shell-hi), var(--shell) 45%);
 }
 #app[data-bank="1"] { --bank: var(--chop); }
+#app[data-bank="2"] { --bank: var(--loops); }
 #modes, #panel, #pads, #transport { margin: 0 var(--side); }
 
 /* The dark panel runs up to the iPhone status bar. */
@@ -54,12 +55,12 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
 
 #zoom { position: absolute; right: 0; top: 14px; width: 64px; height: 44px; z-index: 1; }
 
-#modes { display: flex; justify-content: space-between; gap: 12px; }
-#bank { display: flex; flex: 0 0 41%; background: var(--bezel); border-radius: 8px; padding: 3px; }
-#bank button { flex: 1; border-radius: 6px; color: #c3cccf; font-size: 16px; }
+#modes { display: flex; justify-content: space-between; gap: 10px; }
+#bank { display: flex; flex: 0 0 45%; background: var(--bezel); border-radius: 8px; padding: 3px; }
+#bank button { flex: 1; border-radius: 6px; color: #c3cccf; font-size: 13.5px; }
 #bank button[aria-checked="true"] { background: var(--bank); color: #14181a; }
-#tabs { display: flex; flex: 1; justify-content: space-between; max-width: 222px; }
-#tabs button { flex: 0 0 auto; min-width: 30px; font-size: 14px; padding: 0 2px; color: var(--ink-2); position: relative; }
+#tabs { display: flex; flex: 1; min-width: 0; justify-content: space-between; max-width: 222px; }
+#tabs button { flex: 0 0 auto; min-width: 22px; font-size: 13px; padding: 0; color: var(--ink-2); position: relative; }
 #tabs button[aria-selected="true"] { color: var(--ink); }
 #tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 4px; height: 3px; background: var(--ink); }
 
@@ -98,6 +99,8 @@ button.cell:active, .key:active { box-shadow: inset 0 -1px 0 var(--key-edge); ba
 .pad.empty { color: #9aa4a7; } .pad.empty::after { background: #1d2123; opacity: 1; }
 .pad.sel { box-shadow: inset 0 0 0 2px var(--bank), inset 0 -4px 0 var(--rubber-edge); }
 .pad.sel::after { opacity: 1; }
+.pad.next::after { opacity: 1; animation: next .4s steps(2, jump-none) infinite; }
+@keyframes next { from { background: var(--bank); } to { background: #fff; } }
 .pad.lit { background: var(--bank); color: #14181a; box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .3); }
 .pad.lit .num { color: #14181a; } .pad.lit::after { background: #fff; opacity: 1; }
 

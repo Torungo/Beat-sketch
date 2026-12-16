@@ -3,19 +3,38 @@ import { KIT } from './drums.js';
 
 const filter = () => ({ ft: 0, fc: 50, fr: 15 }); // see filter.js
 const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false, ...filter() });
+export const LOOPS = 16;
+// Every loop plays the same pads, samples, tempo, quantize and swing.
 export const fresh = () => ({
-  bpm: 90, bars: 2, quant: [3, 3], swing: 50, overdub: true, metro: true,
+  bpm: 90, quant: [3, 3], swing: 50, overdub: true, metro: true,
   bank: 0, sel: [12, 0], zoom: false,
   pads: [Array.from({ length: 16 }, pad), Array.from({ length: 16 }, () => ({ ...pad(), s: null, e: null }))],
-  events: [],
+  loops: Array.from({ length: LOOPS }, () => ({ bars: 2, events: [] })),
+  cur: 0, // the loop being heard and edited
+  song: [], songOn: false, // loop numbers in playing order, and whether Play runs them
   track: filter(),
 });
 
-// What undo restores. Where you are looking (bank, selected pad, zoom) is left alone.
-const UNDOABLE = ['bpm', 'bars', 'quant', 'swing', 'overdub', 'pads', 'events', 'track'];
+// Reads a project saved by any version: until December 2026 a project had one loop and no song.
+export function upgrade(project) {
+  const f = fresh(), out = {};
+  for (const k of Object.keys(f)) out[k] = project[k] ?? f[k];
+  if (!project.loops && project.events) out.loops[0] = { bars: project.bars ?? 2, events: project.events };
+  out.loops = f.loops.map((l, i) => ({ ...l, ...out.loops[i] }));
+  out.pads = f.pads.map((bank, b) => bank.map((p, i) => ({ ...p, ...project.pads?.[b]?.[i] })));
+  return out;
+}
+
+// state.bars and state.events always mean the current loop. Not enumerable, so they are never saved twice.
+const current = s => Object.defineProperties(s, Object.fromEntries(['bars', 'events'].map(k => [k, {
+  get() { return this.loops[this.cur][k]; }, set(v) { this.loops[this.cur][k] = v; },
+}])));
+
+// What undo restores. Where you are looking (loop, bank, selected pad, zoom) is left alone.
+const UNDOABLE = ['bpm', 'quant', 'swing', 'overdub', 'pads', 'loops', 'song', 'track'];
 
 export const app = {
-  state: fresh(),
+  state: current(fresh()),
   sample: null, // { id, name, bytes, buffer, line }
   engine: null, transport: null,
   history: [], lastKey: null, lastAt: 0,
@@ -23,7 +42,7 @@ export const app = {
   listeners: [],
 
   plain() { // the state without per-pass playback marks
-    return { ...this.state, events: this.state.events.map(({ b, p, t, d }) => ({ b, p, t, d })) };
+    return { ...this.state, loops: this.state.loops.map(l => ({ bars: l.bars, events: l.events.map(({ b, p, t, d }) => ({ b, p, t, d })) })) };
   },
   remember() {
     const s = this.plain();
@@ -42,11 +61,10 @@ export const app = {
   undo() {
     const h = this.history.pop();
     if (!h) { this.say('Nothing to undo'); return; }
-    const len = this.state.bars * 4;
     Object.assign(this.state, JSON.parse(h.json));
     this.sample = h.sample; this.lastKey = null;
     this.transport?.setBpm(this.state.bpm);
-    if (this.state.bars * 4 !== len) this.transport?.barsChanged(len);
+    if (!this.state.song.length) this.state.songOn = false;
     if (this.transport) this.transport.pass = -1;
     this.say('Undone');
     this.changed();

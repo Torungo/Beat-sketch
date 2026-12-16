@@ -1,11 +1,12 @@
 // Transport row, Loop page, File page.
 import { app } from './app.js';
 import { GRIDS, Transport } from './seq.js';
-import { renderLoop } from './export.js';
+import { renderLoop, renderSong, songSeconds } from './export.js';
 import { share } from './share.js';
 import { $, slider, toggle } from './ui.js';
 
 const { state, engine } = app;
+export const clock = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
 const tr = app.transport = new Transport({
   state,
@@ -18,6 +19,7 @@ const tr = app.transport = new Transport({
   },
   click: (t, accent) => engine.click(t, accent),
   beforePass: () => app.remember(), // so Undo takes back one trip around the loop
+  onLoop(i) { state.cur = i; app.changed(); },
   onChange() { app.changed(); stayAwake(); },
 });
 setInterval(() => tr.tick(), 25);
@@ -42,11 +44,16 @@ app.stopAll = () => { app.finishTap?.(); tr.stop(); engine.silence(); app.clearF
 app.playStop = () => tr.playing ? app.stopAll() : play();
 function play() {
   app.finishTap?.();
-  if (!tr.playing) tr.start(false); else if (tr.recording) tr.toggleRecord();
+  if (!tr.playing) tr.start(false, app.songCursor ?? 0); else if (tr.recording) tr.toggleRecord();
 }
 press('#play', play);
 press('#stop', app.stopAll);
-press('#rec', () => { app.finishTap?.(); tr.toggleRecord(); if (tr.recording) app.say(state.overdub ? 'Recording, layering' : 'Recording one pass'); });
+press('#rec', () => {
+  app.finishTap?.();
+  if (!tr.playing) state.songOn = false; // a fresh recording goes into the loop on the screen
+  tr.toggleRecord();
+  if (tr.recording) app.say(`Recording loop ${state.cur + 1}${state.overdub ? '' : ', one pass'}`);
+});
 press('#metro', () => { state.metro = !state.metro; app.say(state.metro ? 'Metronome on' : 'Metronome off'); app.changed(); });
 press('#undo', () => { app.finishTap?.(); app.undo(); });
 
@@ -66,7 +73,7 @@ const drawBpm = slider($('#bpm'), {
 
 // ---------- Loop page
 
-$('#bars').addEventListener('click', () => app.edit(null, () => {
+for (const id of ['#bars', '#lbars']) $(id).addEventListener('click', () => app.edit(null, () => {
   const old = state.bars * 4;
   state.bars = { 1: 2, 2: 4, 4: 1 }[state.bars];
   const len = state.bars * 4;
@@ -75,7 +82,6 @@ $('#bars').addEventListener('click', () => app.edit(null, () => {
     const copy = state.events.filter(e => e.t < old).map(e => ({ b: e.b, p: e.p, t: e.t + old, d: e.d }));
     state.events = [...state.events, ...copy];
   }
-  tr.barsChanged(old);
 }));
 $('#quant').addEventListener('click', () => {
   app.edit('quant', () => { state.quant[state.bank] = (state.quant[state.bank] + 1) % GRIDS.length; });
@@ -91,23 +97,31 @@ const clear = (name, keep) => {
   app.edit(null, () => { state.events = state.events.filter(keep); }); app.say(name + ' cleared');
 };
 $('#clearpad').addEventListener('click', () => { const b = state.bank, p = state.sel[b]; clear(`Pad ${p + 1}`, e => e.b !== b || e.p !== p); });
-$('#clearloop').addEventListener('click', () => clear('Loop', () => false));
+for (const id of ['#clearloop', '#lclear']) $(id).addEventListener('click', () => clear(`Loop ${state.cur + 1}`, () => false));
 let rendering = false;
-$('#export').addEventListener('click', async () => {
+async function exportWav(render, label, info) {
   if (rendering) return;
-  rendering = true; app.say('Rendering...', 30000);
+  rendering = true; app.say('Rendering...', 60000);
+  await new Promise(r => setTimeout(r, 50)); // let the message show before the work starts
   try {
-    const blob = await renderLoop(app);
+    const blob = await render(app);
     if (!blob) { app.say('Record something first'); return; }
     const name = (app.project?.name ?? 'Beat').replace(/[\\/:*?"<>|]/g, '').trim() || 'Beat';
     app.say('WAV ready');
-    share(new File([blob], `${name} ${state.bpm}bpm.wav`, { type: 'audio/wav' }), `${(blob.size / 1e6).toFixed(1)} MB, 24-bit, loops without a gap`);
+    share(new File([blob], `${name} ${label} ${state.bpm}bpm.wav`, { type: 'audio/wav' }), `${(blob.size / 1e6).toFixed(1)} MB, 24-bit, ${info}`);
   } catch { app.say('Export failed. Try again.', 4000); } finally { rendering = false; }
+}
+$('#export').addEventListener('click', () => exportWav(renderLoop, `loop ${state.cur + 1}`, 'loops without a gap'));
+$('#sexport').addEventListener('click', () => {
+  const s = songSeconds(state);
+  if (!state.song.length) app.say('Add loops to the song first');
+  else if (s > 360) app.say('Songs over 6 min are too big', 4000);
+  else exportWav(renderSong, 'song', clock(s));
 });
 app.listeners.push(() => {
   toggle($('#play'), tr.playing); toggle($('#rec'), tr.recording); toggle($('#metro'), state.metro);
   drawBpm(); drawSwing();
-  $('#bars .val').textContent = state.bars + (state.bars > 1 ? ' bars' : ' bar');
+  for (const id of ['#bars', '#lbars']) $(id + ' .val').textContent = state.bars + (state.bars > 1 ? ' bars' : ' bar');
   $('#quant .val').textContent = GRIDS[state.quant[state.bank]].name;
   toggle($('#overdub'), state.overdub); $('#overdub .val').textContent = state.overdub ? 'Layer' : 'Replace';
 });

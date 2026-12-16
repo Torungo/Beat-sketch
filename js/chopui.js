@@ -135,7 +135,7 @@ app.view = () => {
 $('#zoom').addEventListener('click', () => { state.zoom = !state.zoom; app.changed(); });
 
 canvas.addEventListener('pointerdown', e => {
-  if (state.bank !== 1 || !app.sample || drag || app.page === 'filter') return;
+  if (state.bank !== 1 || !app.sample || drag || app.page === 'filter' || app.loopsOn) return;
   const box = canvas.getBoundingClientRect(), w = app.lcd.wave, y = e.clientY - box.top;
   if (y < w.top - 10 || y > w.top + w.height + 8) return;
   canvas.setPointerCapture(e.pointerId);
@@ -172,7 +172,7 @@ app.listeners.push(() => {
   for (const id of ['equal', 'hits', 'tap']) $('#' + id).disabled = !app.sample;
   toggle($('#tap'), !!tapping);
   $('#tap .val').textContent = tapping ? 'Done' : 'Tap';
-  $('#zoom').hidden = !(state.bank === 1 && app.sample) || app.page === 'filter';
+  $('#zoom').hidden = !(state.bank === 1 && app.sample) || app.page === 'filter' || !!app.loopsOn;
   $('#zoom').setAttribute('aria-label', state.zoom ? 'Show the whole sample' : 'Zoom to the selected slice');
   app.foot = state.bank === 1 && tapping ? () => `Tap pads ${tapping.count}/16` : null;
 });

@@ -33,107 +33,144 @@ export const mod = (a, n) => ((a % n) + n) % n;
 const LOOKAHEAD = 0.12; // seconds scheduled ahead of the playhead
 
 export class Transport {
-  // io: { now(), latency(), state, hit(event, time, seconds), click(time, accent), beforePass(), onChange() }
+  // io: { now(), latency(), state, hit(event, time, seconds), click(time, accent), beforePass(), onLoop(index), onChange() }
+  // Playback is a row of segments, each one trip through a loop: { at: first beat, len, loop, pos: step in the song or null }.
   constructor(io) {
     this.io = io;
     this.playing = false; this.recording = false;
-    this.bpm = 90; this.anchorT = 0; this.anchorB = 0; this.sched = 0; this.origin = 0;
-    this.recFrom = 0; this.pass = -1; this.cleared = new Set();
+    this.bpm = 90; this.anchorT = 0; this.anchorB = 0; this.sched = 0;
+    this.segs = []; this.queue = null; this.queuePos = null;
+    this.recFrom = 0; this.recLen = 0; this.pass = null; this.cleared = new Set();
   }
-  get len() { return this.io.state.bars * 4; }
   beatAt(t) { return this.anchorB + (t - this.anchorT) * this.bpm / 60; }
   timeAt(b) { return this.anchorT + (b - this.anchorB) * 60 / this.bpm; }
+  heardBeat() { return this.beatAt(this.io.now() - this.io.latency()); }
+  segAt(b) { return this.segs.findLast(s => s.at <= b + 1e-9) ?? this.segs[0]; }
   // Position in the loop as it is being heard, or negative during the count-in.
   heard() {
-    const b = this.beatAt(this.io.now() - this.io.latency());
-    return b < 0 ? b : mod(b - this.origin, this.len);
+    const b = this.heardBeat(), s = this.segAt(b);
+    return b < 0 ? b : mod(b - s.at, s.len);
+  }
+  heardSeg() { return this.segAt(Math.max(0, this.heardBeat())); }
+
+  seg(at, loop, pos = null) { return { at, loop, pos, len: this.io.state.loops[loop].bars * 4 }; }
+  // What plays after segment s: a loop picked by hand, the next step of the song, or the same loop again.
+  after(s) {
+    const st = this.io.state, end = s.at + s.len;
+    if (this.queue !== null) return this.seg(end, this.queue);
+    if (st.songOn && st.song.length) {
+      const pos = (this.queuePos ?? (s.pos === null ? 0 : s.pos + 1)) % st.song.length;
+      return this.seg(end, st.song[pos], pos);
+    }
+    return this.seg(end, s.loop);
   }
 
-  start(record) {
+  start(record, step = 0) {
     if (this.playing) return;
-    this.bpm = this.io.state.bpm;
-    const from = record ? -4 : 0;
-    this.anchorT = this.io.now() + 0.05; this.anchorB = from;
-    this.sched = from; this.origin = 0; this.playing = true;
-    for (const e of this.io.state.events) { e.skip = -1; e.live = false; }
+    const st = this.io.state, from = record ? -4 : 0;
+    this.bpm = st.bpm;
+    this.anchorT = this.io.now() + 0.05; this.anchorB = from; this.sched = from;
+    this.queue = this.queuePos = null;
+    this.segs = [st.songOn && st.song.length ? this.seg(0, st.song[step % st.song.length], step % st.song.length) : this.seg(0, st.cur)];
+    this.playing = true;
+    for (const l of st.loops) for (const e of l.events) { e.skip = -1; e.live = false; }
     if (record) this.arm(0);
     this.tick(); this.io.onChange();
   }
-  arm(fromBeat) { this.recording = true; this.recFrom = fromBeat; this.pass = -1; this.cleared.clear(); }
+  arm(fromBeat) {
+    this.recording = true; this.recFrom = fromBeat; this.recLen = this.segAt(fromBeat).len;
+    this.pass = null; this.cleared.clear();
+  }
   toggleRecord() {
     if (!this.playing) this.start(true);
     else if (this.recording) { this.recording = false; this.io.onChange(); }
-    else { this.arm(this.beatAt(this.io.now() - this.io.latency())); this.io.onChange(); }
+    else { this.arm(this.heardBeat()); this.io.onChange(); }
   }
-  stop() { this.playing = this.recording = false; this.io.onChange(); }
+  stop() { this.playing = this.recording = false; this.queue = this.queuePos = null; this.io.onChange(); }
+  // Changes loop at the end of the one playing. During the count-in it changes at once.
+  pick(loop) {
+    if (this.sched <= 0) { this.segs = [this.seg(0, loop)]; this.recLen = this.segs[0].len; }
+    else this.queue = loop === this.segs.at(-1).loop ? null : loop;
+  }
 
   setBpm(bpm) {
     if (this.playing) { const t = this.io.now(); this.anchorB = this.beatAt(t); this.anchorT = t; }
     this.bpm = bpm;
   }
-  // Call after changing state.bars: keeps the playhead at the same place in the bar.
-  barsChanged(oldLen) {
-    if (!this.playing) return;
-    const b = this.sched;
-    if (b > this.origin) this.origin = b - mod(mod(b - this.origin, oldLen), this.len);
-  }
 
   tick() {
     if (!this.playing) return;
-    const now = this.io.now(), st = this.io.state;
-    if (this.recording && !st.overdub && this.beatAt(now - this.io.latency()) >= this.recFrom + this.len) {
-      this.recording = false; this.io.onChange();
+    const now = this.io.now(), st = this.io.state, heard = this.heardBeat();
+    if (this.recording && !st.overdub && heard >= this.recFrom + this.recLen) { this.recording = false; this.io.onChange(); }
+    let seg = this.segs.at(-1);
+    const len = st.loops[seg.loop].bars * 4;
+    if (len !== seg.len) { // the length was changed: keep the same place in the bar
+      if (this.sched > seg.at) seg.at = this.sched - mod(this.sched - seg.at, len);
+      seg.len = len;
     }
-    const from = this.sched, to = this.beatAt(now + LOOKAHEAD);
+    const hs = this.heardSeg();
+    if (hs.loop !== st.cur || hs !== this.lastHeard) { this.lastHeard = hs; this.io.onLoop(hs.loop); }
+
+    let from = this.sched;
+    const to = this.beatAt(now + LOOKAHEAD);
     if (to <= from) return;
     this.sched = to;
     const due = [];
-    for (const e of st.events) {
-      if (e.live || e.t >= this.len) continue;
-      const pos = mod(place(e.t, st.quant[e.b], st.swing), this.len);
-      for (let k = Math.max(0, Math.ceil((from - this.origin - pos) / this.len - 1e-9)); ; k++) {
-        const b = this.origin + pos + k * this.len;
-        if (b >= to - 1e-9) break;
-        if (b > (e.skip ?? -1) + 1e-4) due.push([b, e]);
+    for (;;) {
+      const end = seg.at + seg.len, upto = Math.min(to, end);
+      for (const e of st.loops[seg.loop].events) {
+        if (e.live || e.t >= seg.len) continue;
+        const b = seg.at + mod(place(e.t, st.quant[e.b], st.swing), seg.len);
+        if (b >= from - 1e-9 && b < upto - 1e-9 && b > (e.skip ?? -1) + 1e-4) due.push([b, e]);
       }
+      for (let b = Math.ceil(from - 1e-9); b < upto - 1e-9; b++) if (b < 0 || st.metro) {
+        const t = this.timeAt(b);
+        if (t > now - 0.05) this.io.click(t, mod(b - seg.at + 1e-6, 4) < 1e-3);
+      }
+      if (to < end - 1e-9) break;
+      seg = this.after(seg);
+      if (this.queue !== null) this.queue = null; else if (seg.pos !== null) this.queuePos = null;
+      this.segs.push(seg); if (this.segs.length > 4) this.segs.shift();
+      from = end;
     }
     due.sort((a, b) => a[0] - b[0]);
     for (const [b, e] of due) {
       const t = this.timeAt(b);
       if (t > now - 0.05) this.io.hit(e, t, e.d * 60 / this.bpm);
     }
-    for (let b = Math.ceil(from - 1e-9); b < to - 1e-9; b++) {
-      if (b < 0 || st.metro) {
-        const t = this.timeAt(b);
-        if (t > now - 0.05) this.io.click(t, mod(b - this.origin, 4) < 1e-6);
-      }
-    }
   }
 
-  // Returns the new event while recording, or null.
+  // Adds a hit to whichever loop is being heard. Returns the new event while recording, or null.
   record(bank, pad, time) {
     if (!this.playing || !this.recording) return null;
     const st = this.io.state;
     let abs = this.beatAt(time - this.io.latency());
     if (abs < this.recFrom - 0.25) return null; // still counting in
     abs = Math.max(abs, this.recFrom);
-    const pass = Math.floor((abs - this.recFrom) / this.len);
+    let seg = this.segAt(abs), index = seg.loop, t = mod(abs - seg.at, seg.len), at = place(t, st.quant[bank], st.swing);
+    const pass = st.overdub ? seg : 'take'; // Undo takes back one trip, or the whole take when replacing
     if (pass !== this.pass) { this.pass = pass; this.io.beforePass(); }
-    if (!st.overdub && !this.cleared.has(bank)) {
-      this.cleared.add(bank);
-      st.events = st.events.filter(e => e.b !== bank);
+    const skip = abs - t + at;
+    // Just early for the next loop's downbeat: it belongs to that loop, not to the start of this one.
+    if (at >= seg.len - 1e-6) {
+      const next = this.segs[this.segs.indexOf(seg) + 1] ?? this.after(seg);
+      if (next.loop !== seg.loop) { index = next.loop; seg = next; t = at = 0; }
     }
-    const t = mod(abs - this.origin, this.len), at = place(t, st.quant[bank], st.swing);
+    const loop = st.loops[index], key = index + '.' + bank;
+    if (!st.overdub && !this.cleared.has(key)) {
+      this.cleared.add(key);
+      loop.events = loop.events.filter(e => e.b !== bank);
+    }
     const same = e => e.b === bank && e.p === pad &&
-      Math.abs(mod(place(e.t, st.quant[bank], st.swing), this.len) - mod(at, this.len)) < 1e-3;
-    st.events = st.events.filter(e => !same(e));
-    const e = { b: bank, p: pad, t, d: 0.25, live: true, skip: abs - t + at, abs };
-    st.events.push(e);
+      Math.abs(mod(place(e.t, st.quant[bank], st.swing), seg.len) - mod(at, seg.len)) < 1e-3;
+    loop.events = loop.events.filter(e => !same(e));
+    const e = { b: bank, p: pad, t, d: 0.25, live: true, skip, abs, max: seg.len };
+    loop.events.push(e);
     return e;
   }
   release(e, time) {
     if (!e || !e.live) return;
     e.live = false;
-    e.d = Math.min(this.len, Math.max(0.05, this.beatAt(time - this.io.latency()) - e.abs));
+    e.d = Math.min(e.max, Math.max(0.05, this.beatAt(time - this.io.latency()) - e.abs));
   }
 }

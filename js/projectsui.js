@@ -1,5 +1,5 @@
 // The Projects sheet.
-import { app } from './app.js';
+import { app, upgrade } from './app.js';
 import { list, openProject, newProject, rename, duplicate, remove, backup, restoreBackup } from './save.js';
 import { $ } from './ui.js';
 import { share } from './share.js';
@@ -20,10 +20,10 @@ async function job(fn, failed) {
 async function draw() {
   const items = await list();
   box.replaceChildren(...items.map(p => {
-    const here = p.id === app.project.id, hits = p.project.events.length;
+    const here = p.id === app.project.id, n = upgrade(p.project).loops.filter(l => l.events.length).length;
     const main = el('button', { className: 'pmain' },
       el('span', { className: 'pname', textContent: p.name }),
-      el('span', { className: 'pinfo', textContent: `${here ? 'Open now' : when(p.updated)}, ${p.project.bpm} BPM, ${hits ? hits + (hits === 1 ? ' hit' : ' hits') : 'empty'}` }));
+      el('span', { className: 'pinfo', textContent: `${here ? 'Open now' : when(p.updated)}, ${p.project.bpm} BPM, ${n ? n + (n === 1 ? ' loop' : ' loops') : 'empty'}` }));
     main.onclick = () => job(async () => { await openProject(p.id); close(); app.say('Opened ' + p.name); }, "Couldn't open that project.");
     const more = el('button', { className: 'pmore', textContent: open === p.id ? 'Done' : 'Edit' });
     more.setAttribute('aria-label', `${more.textContent} ${p.name}`);

@@ -29,6 +29,7 @@ const lit = padEls.map(() => 0);
 function flash(i, until) { lit[i] = Math.max(lit[i], until); padEls[i].classList.add('lit'); app.dirty = true; }
 
 function padDown(id, i, time) {
+  if (app.loopsOn) { flash(i, performance.now() + 110); app.loopPad(i); return; }
   const bank = state.bank;
   if (bank === 1 && app.chopTap?.(time)) { flash(i, performance.now() + 120); return; }
   const spec = app.spec(bank, i);
@@ -81,7 +82,11 @@ for (const t of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick', 'cont
 
 // ---------- Mode switch and pages
 
+// 0 drums, 1 chop, 2 loops. Drums and chop are pad banks; loops is a view over the same project.
+const shown = () => app.loopsOn ? 2 : state.bank;
 export function showBank(b) {
+  app.showLoops(b === 2);
+  if (b === 2) { app.changed(false); return; }
   state.bank = b;
   if (b === 0 && app.page === 'sample') app.page = 'pad';
   if (b === 1 && !app.sample) app.needSample?.();
@@ -90,7 +95,7 @@ export function showBank(b) {
 app.page = 'pad';
 // pointerdown, so the switch happens on touch rather than on release
 $('#bank').addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) showBank(+b.dataset.bank); });
-$('#bank').addEventListener('click', e => { const b = e.target.closest('button'); if (b && +b.dataset.bank !== state.bank) showBank(+b.dataset.bank); });
+$('#bank').addEventListener('click', e => { const b = e.target.closest('button'); if (b && +b.dataset.bank !== shown()) showBank(+b.dataset.bank); });
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { app.page = b.dataset.page; app.changed(false); } });
 
 // ---------- Pad page
@@ -106,14 +111,22 @@ $('#hold').addEventListener('click', () => app.edit(null, () => { cur().hold = !
 app.listeners.push(() => {
   app.reversed.prepare(app);
   const b = state.bank;
-  $('#app').dataset.bank = b;
-  for (const x of document.querySelectorAll('#bank button')) x.setAttribute('aria-checked', +x.dataset.bank === b);
+  $('#app').dataset.bank = shown();
+  for (const x of document.querySelectorAll('#bank button')) x.setAttribute('aria-checked', +x.dataset.bank === shown());
   for (const x of document.querySelectorAll('#tabs button')) {
     x.setAttribute('aria-selected', x.dataset.page === app.page);
-    if (x.dataset.page === 'sample') x.hidden = b === 0;
+    x.hidden = app.loopsOn ? !['loops', 'song', 'file'].includes(x.dataset.page) : ['loops', 'song'].includes(x.dataset.page) || x.dataset.page === 'sample' && b === 0;
   }
   for (const x of document.querySelectorAll('.page')) x.hidden = x.dataset.page !== app.page;
   padEls.forEach((el, i) => {
+    const look = app.loopsOn ? app.loopLook(i) : null;
+    el.classList.toggle('next', !!look?.next);
+    if (look) {
+      el.querySelector('.name').textContent = look.name;
+      el.classList.toggle('empty', look.empty); el.classList.toggle('sel', look.sel);
+      el.setAttribute('aria-label', `Loop ${i + 1}, ${look.name || 'empty'}`);
+      return;
+    }
     const p = state.pads[b][i], empty = b === 1 && (!app.sample || p.s === null);
     const name = b === 0 ? KIT[i].name : empty ? '' : ((p.e - p.s) / 2 ** (p.pitch / 12)).toFixed(2) + ' s';
     el.querySelector('.name').textContent = name;
@@ -154,7 +167,7 @@ function frame() {
   const now = engine.now(), ms = performance.now(), tr = app.transport;
   for (let i = flashes.length - 1; i >= 0; i--) if (flashes[i].time <= now - engine.latency()) {
     const [f] = flashes.splice(i, 1);
-    if (f.bank === state.bank) flash(f.pad, ms + 90);
+    if (f.bank === state.bank && !app.loopsOn) flash(f.pad, ms + 90);
   }
   const down = new Set([...held.values()].filter(h => h.bank === state.bank).map(h => h.i));
   lit.forEach((u, i) => { if (u && ms > u && !down.has(i)) { lit[i] = 0; padEls[i].classList.remove('lit'); } });
@@ -164,18 +177,18 @@ function frame() {
 
   const b = state.bank, i = state.sel[b], p = state.pads[b][i], len = state.bars * 4;
   const beat = tr?.playing ? tr.heard() : null;
-  const fv = app.filterView?.();
+  const fv = app.filterView?.(), sv = app.songView?.(), info = sv ?? fv;
   lcd.draw({
-    filter: fv,
+    filter: fv, song: sv,
     bank: b, sel: i, bpm: state.bpm,
-    title: fv ? fv.title : b === 0 ? KIT[i].name : app.sample ? app.sample.name : 'No sample',
+    title: info ? info.title : b === 0 ? KIT[i].name : app.sample ? app.sample.name : 'No sample',
     wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Load to pick a file'],
     slices: b ? state.pads[1] : null, heads: heads(now),
     zoom: b && app.sample ? state.zoom ? 'All' : 'Zoom' : null,
     events: state.events, quant: state.quant, swing: state.swing, len, beat,
     icon: tr?.recording ? 'rec' : tr?.playing ? 'play' : 'stop',
-    status: beat === null ? "1.1" : beat < 0 ? "IN " + (Math.floor(beat) + 5) : `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
-    foot: fv ? fv.foot : app.foot?.() ?? `Pad ${i + 1} V${p.vol} P${signed(p.pitch)}${p.rev ? ' Rev' : ''}${p.hold ? ' Hold' : ''}${p.ft ? ' ' + 'LHM'[p.ft - 1] + 'P' : ''}`,
+    status: beat < 0 ? 'In ' + (Math.floor(beat) + 5) : `L${state.cur + 1} ` + `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
+    foot: info ? info.foot : app.foot?.() ?? `Pad ${i + 1} V${p.vol} P${signed(p.pitch)}${p.rev ? ' Rev' : ''}${p.hold ? ' Hold' : ''}${p.ft ? ' ' + 'LHM'[p.ft - 1] + 'P' : ''}`,
     message: app.message,
   });
 }
@@ -184,6 +197,7 @@ app.lcd = lcd;
 await import('./loopui.js');
 await import('./chopui.js');
 await import('./filterui.js');
+await import('./songui.js');
 const { restore } = await import('./save.js');
 await import('./projectsui.js');
 

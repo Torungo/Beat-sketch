@@ -24,14 +24,16 @@
   </section>
 
   <div id="modes">
-    <div id="bank" role="radiogroup" aria-label="Pad bank">
-      <button role="radio" data-bank="0">DRUMS</button><button role="radio" data-bank="1">CHOP</button>
+    <div id="bank" role="radiogroup" aria-label="What the pads do">
+      <button role="radio" data-bank="0">DRUMS</button><button role="radio" data-bank="1">CHOP</button><button role="radio" data-bank="2">LOOPS</button>
     </div>
     <div id="tabs" role="tablist" aria-label="Controls">
       <button role="tab" data-page="sample">Sample</button>
       <button role="tab" data-page="pad">Pad</button>
       <button role="tab" data-page="filter">Filter</button>
       <button role="tab" data-page="loop">Loop</button>
+      <button role="tab" data-page="loops">Loops</button>
+      <button role="tab" data-page="song">Song</button>
       <button role="tab" data-page="file">File</button>
     </div>
   </div>
@@ -61,6 +63,18 @@
       <button class="cell" id="quant"><span class="lab">Quantize</span><span class="val"></span></button>
       <div class="cell fader" id="swing" tabindex="0"><span class="lab">Swing</span><span class="val"></span></div>
       <button class="cell" id="overdub"><span class="lab">Overdub</span><span class="val"></span></button>
+    </div>
+    <div class="page" data-page="loops">
+      <button class="cell" id="lbars"><span class="lab">Length</span><span class="val"></span></button>
+      <button class="cell" id="lcopy"><span class="lab"></span><span class="val">Copy</span></button>
+      <button class="cell" id="lclear"><span class="lab"></span><span class="val">Clear</span></button>
+      <button class="cell" id="ladd"><span class="lab"></span><span class="val">To song</span></button>
+    </div>
+    <div class="page" data-page="song">
+      <button class="cell" id="splay"><span class="lab">Play runs</span><span class="val"></span></button>
+      <button class="cell" id="sdel"><span class="lab"></span><span class="val">Remove</span></button>
+      <button class="cell" id="sclear"><span class="lab">Whole song</span><span class="val">Clear</span></button>
+      <button class="cell" id="sexport"><span class="lab">Song as WAV</span><span class="val">Export</span></button>
     </div>
     <div class="page" data-page="file">
       <button class="cell" id="library"><span class="lab">Projects</span><span class="val"></span></button>
