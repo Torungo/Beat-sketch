@@ -36,7 +36,7 @@ async function load(file) {
     const last = app.history.findLastIndex(h => h.sample && h.sample !== app.sample);
     app.history.splice(0, last + 1);
     app.sample = sample;
-    slices().forEach(p => Object.assign(p, { vol: 100, pitch: 0, rev: false, hold: false }));
+    slices().forEach(p => Object.assign(p, { vol: 100, pitch: 0, rev: false, hold: false, ft: 0, fc: 50, fr: 15 }));
     equal(); state.sel[1] = 0; state.zoom = false;
     app.say('16 equal slices');
     app.changed();
@@ -135,7 +135,7 @@ app.view = () => {
 $('#zoom').addEventListener('click', () => { state.zoom = !state.zoom; app.changed(); });
 
 canvas.addEventListener('pointerdown', e => {
-  if (state.bank !== 1 || !app.sample || drag) return;
+  if (state.bank !== 1 || !app.sample || drag || app.page === 'filter') return;
   const box = canvas.getBoundingClientRect(), w = app.lcd.wave, y = e.clientY - box.top;
   if (y < w.top - 10 || y > w.top + w.height + 8) return;
   canvas.setPointerCapture(e.pointerId);
@@ -172,7 +172,7 @@ app.listeners.push(() => {
   for (const id of ['equal', 'hits', 'tap']) $('#' + id).disabled = !app.sample;
   toggle($('#tap'), !!tapping);
   $('#tap .val').textContent = tapping ? 'Done' : 'Tap';
-  $('#zoom').hidden = !(state.bank === 1 && app.sample);
+  $('#zoom').hidden = !(state.bank === 1 && app.sample) || app.page === 'filter';
   $('#zoom').setAttribute('aria-label', state.zoom ? 'Show the whole sample' : 'Zoom to the selected slice');
   app.foot = state.bank === 1 && tapping ? () => `Tap pads ${tapping.count}/16` : null;
 });

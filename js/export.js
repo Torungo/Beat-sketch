@@ -20,6 +20,7 @@ export async function renderLoop(app, sampleRate = 44100) {
   hits.sort((a, b) => a.at - b.at);
   const dur = len * spb, frames = Math.round(dur * sampleRate), trips = Math.min(8, Math.max(2, Math.ceil(longest / dur)));
   const ctx = new OfflineAudioContext(2, frames * trips, sampleRate), graph = makeGraph(ctx);
+  graph.setFilter(state.track, false);
   for (let k = 0; k < trips; k++) for (const h of hits) startVoice(graph, { ...h.spec, hold: h.hold, when: k * frames / sampleRate + h.at });
   const out = await ctx.startRendering(), from = frames * (trips - 1);
   return encodeWav([0, 1].map(c => out.getChannelData(c).subarray(from, from + frames)), sampleRate);

@@ -1,7 +1,8 @@
 // Transport row, Loop page, File page.
-import { app, fresh } from './app.js';
+import { app } from './app.js';
 import { GRIDS, Transport } from './seq.js';
 import { renderLoop } from './export.js';
+import { share } from './share.js';
 import { $, slider, toggle } from './ui.js';
 
 const { state, engine } = app;
@@ -91,39 +92,18 @@ const clear = (name, keep) => {
 };
 $('#clearpad').addEventListener('click', () => { const b = state.bank, p = state.sel[b]; clear(`Pad ${p + 1}`, e => e.b !== b || e.p !== p); });
 $('#clearloop').addEventListener('click', () => clear('Loop', () => false));
-$('#new').addEventListener('click', () => {
-  app.stopAll();
-  app.edit(null, () => { const f = fresh(); for (const k of ['bpm', 'bars', 'quant', 'swing', 'overdub', 'pads', 'events']) state[k] = f[k]; app.sample = null; state.zoom = false; });
-  tr.setBpm(state.bpm);
-  app.say('New project. Undo goes back.', 3500);
-});
-
-let file = null, rendering = false;
+let rendering = false;
 $('#export').addEventListener('click', async () => {
   if (rendering) return;
   rendering = true; app.say('Rendering...', 30000);
   try {
     const blob = await renderLoop(app);
     if (!blob) { app.say('Record something first'); return; }
-    file = new File([blob], `beat-sketch-${state.bpm}bpm-${state.bars}bar${state.bars > 1 ? 's' : ''}.wav`, { type: 'audio/wav' });
+    const name = (app.project?.name ?? 'Beat').replace(/[\\/:*?"<>|]/g, '').trim() || 'Beat';
     app.say('WAV ready');
-    $('#sheet .file').textContent = file.name;
-    $('#sheet .info').textContent = `${(blob.size / 1e6).toFixed(1)} MB, 24-bit, loops without a gap`;
-    $('#sheet').hidden = false; $('#save').focus({ preventScroll: true });
+    share(new File([blob], `${name} ${state.bpm}bpm.wav`, { type: 'audio/wav' }), `${(blob.size / 1e6).toFixed(1)} MB, 24-bit, loops without a gap`);
   } catch { app.say('Export failed. Try again.', 4000); } finally { rendering = false; }
 });
-$('#save').addEventListener('click', async () => {
-  if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); $('#sheet').hidden = true; return; }
-    catch (e) { if (e.name === 'AbortError') return; }
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  $('#sheet').hidden = true;
-});
-$('#close').addEventListener('click', () => { $('#sheet').hidden = true; });
-
 app.listeners.push(() => {
   toggle($('#play'), tr.playing); toggle($('#rec'), tr.recording); toggle($('#metro'), state.metro);
   drawBpm(); drawSwing();

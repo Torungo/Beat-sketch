@@ -1,4 +1,9 @@
-// Autosave in IndexedDB. The sample is stored as the original file, which is far smaller than decoded audio.
+// IndexedDB. One store, with these keys:
+//   current        id of the open project
+//   p:<id>         { id, name, updated, project }
+//   s:<sample id>  { id, name, bytes }: the original audio file, far smaller than decoded audio.
+//                  Copies of a project share it.
+//   project, sample: what version 1 saved. Read once to make the first project, then left alone as a safety copy.
 let db = null;
 
 const open = () => new Promise((ok, no) => {
@@ -8,13 +13,14 @@ const open = () => new Promise((ok, no) => {
   r.onerror = () => no(r.error);
 });
 
-async function run(mode, fn) {
+// fn gets the store and returns an array of requests. Everything in one call succeeds or fails together.
+export async function run(mode, fn) {
   // iOS can drop the database connection in the background, so one retry on a new connection.
   for (let attempt = 0; ; attempt++) {
     try {
-      const t = (db || await open()).transaction('kv', mode), out = fn(t.objectStore('kv'));
+      const t = (db || await open()).transaction('kv', mode), out = fn(t.objectStore('kv')) || [];
       return await new Promise((ok, no) => {
-        t.oncomplete = () => ok(Array.isArray(out) ? out.map(r => r.result) : undefined);
+        t.oncomplete = () => ok(out.map(r => r.result));
         t.onabort = t.onerror = () => no(t.error);
       });
     } catch (e) {
@@ -23,10 +29,13 @@ async function run(mode, fn) {
     }
   }
 }
+export const get = async (...keys) => run('readonly', s => keys.map(k => s.get(k)));
+export const all = async () => (await run('readonly', s => [s.getAll(IDBKeyRange.bound('p:', 'p;'))]))[0];
 
-export const read = () => run('readonly', s => [s.get('project'), s.get('sample')]);
-// Pass sample as undefined to leave the stored one alone, null to remove it.
-export const write = (project, sample) => run('readwrite', s => {
-  s.put(project, 'project');
-  if (sample === null) s.delete('sample'); else if (sample) s.put(sample, 'sample');
-});
+// Removes audio that no project uses any more. `keep` is a set of sample ids still needed.
+export async function tidy(keep = new Set()) {
+  const used = new Set([...keep, ...(await all()).map(p => p.project.sampleId)]);
+  const [keys] = await run('readonly', s => [s.getAllKeys(IDBKeyRange.bound('s:', 's;'))]);
+  const gone = keys.filter(k => !used.has(k.slice(2)));
+  if (gone.length) await run('readwrite', s => { for (const k of gone) s.delete(k); });
+}

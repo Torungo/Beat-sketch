@@ -66,7 +66,17 @@ export class Lcd {
 
     // Waveform
     const top = HEAD, H = h - HEAD - STRIP - FOOT - 2, half = (H - 1) / 2, midY = top + Math.floor(half);
-    if (m.wave) {
+    if (m.filter) {
+      // Frequency response: left is low, right is high, 0 dB a third of the way down
+      const { curve, marks, on } = m.filter, y = d => Math.round(top + Math.max(0, Math.min(H - 1, H * 0.34 - d * H / 52)));
+      for (const [s, f] of marks) { const X = Math.round(f * (w - 1)); r(DIM, X, top, 1, H); g.fillStyle = MID; drawText(g, s, X + 3 + textWidth(s) > w ? X - 2 - textWidth(s) : X + 3, top); }
+      for (let i = 0; i < w; i++) {
+        const a = y(curve[i]), b = i ? y(curve[i - 1]) : a;
+        if (on) { g.fillStyle = MID; for (let k = a + 2 + (i + a & 1); k < top + H; k += 2) g.fillRect(i, k, 1, 1); }
+        r(INK, i, Math.min(a, b), 1, Math.abs(a - b) + 2);
+      }
+      if (!on) { g.fillStyle = INK; drawText(g, 'Slide here to filter', Math.round((w - textWidth('Slide here to filter')) / 2), top + Math.round(H * 0.6)); }
+    } else if (m.wave) {
       const { buffer, line, from, to, id } = m.wave, key = id + '|' + from + '|' + to + '|' + w;
       if (key !== this.key) { this.key = key; this.cols = columns(buffer, line, from, to, w); }
       const x = s => (s - from) / (to - from) * w;

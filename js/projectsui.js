@@ -1,0 +1,70 @@
+// The Projects sheet.
+import { app } from './app.js';
+import { list, openProject, newProject, rename, duplicate, remove, backup, restoreBackup } from './save.js';
+import { $ } from './ui.js';
+import { share } from './share.js';
+
+const sheet = $('#projects'), box = $('#plist'), note = $('#pnote');
+let open = null, sure = null, busy = false; // id of the project whose options show, and of the one about to be deleted
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const when = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// One job at a time; failures are shown in the sheet.
+async function job(fn, failed) {
+  if (busy) return;
+  busy = true; sheet.classList.add('busy');
+  try { await fn(); } catch (e) { note.textContent = failed; } finally { busy = false; sheet.classList.remove('busy'); }
+}
+
+async function draw() {
+  const items = await list();
+  box.replaceChildren(...items.map(p => {
+    const here = p.id === app.project.id, hits = p.project.events.length;
+    const main = el('button', { className: 'pmain' },
+      el('span', { className: 'pname', textContent: p.name }),
+      el('span', { className: 'pinfo', textContent: `${here ? 'Open now' : when(p.updated)}, ${p.project.bpm} BPM, ${hits ? hits + (hits === 1 ? ' hit' : ' hits') : 'empty'}` }));
+    main.onclick = () => job(async () => { await openProject(p.id); close(); app.say('Opened ' + p.name); }, "Couldn't open that project.");
+    const more = el('button', { className: 'pmore', textContent: open === p.id ? 'Done' : 'Edit' });
+    more.setAttribute('aria-label', `${more.textContent} ${p.name}`);
+    more.onclick = () => { open = open === p.id ? null : p.id; sure = null; job(draw); };
+    const row = el('div', { className: 'prow' + (here ? ' here' : '') }, main, more);
+    if (open !== p.id) return row;
+    const name = el('input', { value: p.name, maxLength: 40, enterKeyHint: 'done', autocomplete: 'off', spellcheck: false });
+    name.setAttribute('aria-label', 'Project name');
+    name.onkeydown = e => { if (e.key === 'Enter') name.blur(); };
+    name.onchange = () => job(async () => { await rename(p.id, name.value); await draw(); }, "Couldn't rename it.");
+    name.onblur = () => scrollTo(0, 0); // iOS can leave the page shifted after the keyboard closes
+    const copy = el('button', { className: 'key', textContent: 'Duplicate' });
+    copy.onclick = () => job(async () => { await duplicate(p.id); open = null; await draw(); note.textContent = 'Copy made.'; }, "Couldn't make a copy. Storage may be full.");
+    const del = el('button', { className: 'key danger', textContent: sure === p.id ? 'Delete for good' : 'Delete' });
+    del.onclick = () => {
+      if (sure !== p.id) { sure = p.id; del.textContent = 'Delete for good'; note.textContent = `${p.name} can't be brought back after this.`; return; }
+      job(async () => { await remove(p.id); open = sure = null; await draw(); note.textContent = 'Deleted.'; }, "Couldn't delete it.");
+    };
+    row.append(name, copy, del);
+    return row;
+  }));
+}
+const DEFAULT = 'Every project saves itself as you play.';
+function close() { sheet.hidden = true; open = sure = null; document.activeElement?.blur(); app.changed(false); }
+
+$('#library').addEventListener('click', () => { note.textContent = DEFAULT; sheet.hidden = false; job(draw, "Couldn't read your projects."); });
+$('#pclose').addEventListener('click', close);
+sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
+$('#pnew').addEventListener('click', () => job(async () => { await newProject(); close(); app.say(app.project.name + ' started'); }, "Couldn't start a project."));
+$('#pbackup').addEventListener('click', () => job(async () => {
+  const { file, count } = await backup();
+  close();
+  share(file, `${count} project${count === 1 ? '' : 's'}, ${(file.size / 1e6).toFixed(1)} MB. Save it to Files to keep it safe.`);
+}, "Couldn't make the backup."));
+$('#prestore').addEventListener('click', () => $('#bfile').click());
+$('#bfile').addEventListener('change', e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) job(async () => {
+    const n = await restoreBackup(f);
+    await draw(); note.textContent = n ? `${n} project${n === 1 ? '' : 's'} brought back.` : 'Everything in that backup is already here.';
+  }, "That isn't a Beat Sketch backup, or it's damaged.");
+});
+app.listeners.push(() => { $('#library .val').textContent = app.project?.name ?? ''; });

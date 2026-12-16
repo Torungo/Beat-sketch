@@ -4,10 +4,17 @@
   --drums: #ff9147; --chop: #55c3f2; --rec: #d42a22;
   --bank: var(--drums); --gap: 7px; --side: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
   --width: min(100vw, 460px);
+  --clear: 0px; --top: calc(env(safe-area-inset-top) + var(--clear) + 17px);
 }
+@media (display-mode: standalone) { :root { --clear: min(env(safe-area-inset-top), 28px); } }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
-html, body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; background: var(--shell); }
-html { background: var(--bezel); }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bezel); }
+
+/* iOS 26 and later draw a blur over the top of installed web apps.
+   Installs from before December 2026 run under the status bar, where nothing can turn it off, so the
+   screen starts below its reach: --clear is extra room there and zero when iOS has no top inset.
+   Newer installs start under the status bar, and iOS drops the blur because #edge is a solid bar at the top. */
+#edge { position: fixed; top: 0; left: 0; right: 0; height: calc(env(safe-area-inset-top) + 12px); background: var(--bezel); z-index: 1; pointer-events: none; }
 html, body, body * {
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none;
 }
@@ -19,23 +26,23 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
 :focus-visible { outline: 2px solid #1b2aa8; outline-offset: 2px; }
 
 #app {
-  position: absolute; inset: 0; margin: 0 auto; width: var(--width);
+  position: fixed; inset: 0; margin: 0 auto; width: var(--width);
   display: grid; row-gap: 9px;
-  grid-template-rows: minmax(calc(152px + env(safe-area-inset-top)), 1fr) 38px 50px minmax(0, calc(var(--width) - 2 * var(--side))) 54px;
+  grid-template-rows: minmax(calc(146px + var(--top)), 1fr) 38px 50px minmax(0, calc(var(--width) - 2 * var(--side))) 54px;
   padding-bottom: max(10px, env(safe-area-inset-bottom));
   background: linear-gradient(var(--shell-hi), var(--shell) 45%);
 }
 #app[data-bank="1"] { --bank: var(--chop); }
 #modes, #panel, #pads, #transport { margin: 0 var(--side); }
 
-/* The dark glass runs up behind the iPhone status bar. */
+/* The dark panel runs up to the iPhone status bar. */
 #bezel {
   background: var(--bezel); border-radius: 0 0 16px 16px; min-height: 0;
-  padding: calc(env(safe-area-inset-top) + 10px) var(--side) 12px;
+  padding: var(--top) var(--side) 12px;
 }
 #lcd {
   position: relative; height: 100%; padding: 0; background: #1b2aa8; border-radius: 4px;
-  box-shadow: 0 0 0 5px #1b2aa8, 0 0 0 6px #0d1556, 0 0 22px 4px rgba(64, 84, 230, .35);
+  box-shadow: 0 0 0 5px #1b2aa8, 0 0 0 6px #0d1556;
   margin: 0 5px;
 }
 #lcd canvas { display: block; margin: 0 auto; image-rendering: pixelated; }
@@ -48,11 +55,11 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
 #zoom { position: absolute; right: 0; top: 14px; width: 64px; height: 44px; z-index: 1; }
 
 #modes { display: flex; justify-content: space-between; gap: 12px; }
-#bank { display: flex; flex: 0 0 44%; background: var(--bezel); border-radius: 8px; padding: 3px; }
+#bank { display: flex; flex: 0 0 41%; background: var(--bezel); border-radius: 8px; padding: 3px; }
 #bank button { flex: 1; border-radius: 6px; color: #c3cccf; font-size: 16px; }
 #bank button[aria-checked="true"] { background: var(--bank); color: #14181a; }
-#tabs { display: flex; flex: 1; justify-content: space-between; max-width: 210px; }
-#tabs button { flex: 0 0 auto; min-width: 40px; font-size: 14.5px; padding: 0 2px; color: var(--ink-2); position: relative; }
+#tabs { display: flex; flex: 1; justify-content: space-between; max-width: 222px; }
+#tabs button { flex: 0 0 auto; min-width: 30px; font-size: 14px; padding: 0 2px; color: var(--ink-2); position: relative; }
 #tabs button[aria-selected="true"] { color: var(--ink); }
 #tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 4px; height: 3px; background: var(--ink); }
 
@@ -62,9 +69,9 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
   position: relative; overflow: hidden; border-radius: 7px; background: var(--key);
   box-shadow: inset 0 -3px 0 var(--key-edge);
 }
-.cell { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; padding-bottom: 4px; min-width: 0; }
+.cell { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; padding-bottom: 4px; min-width: 0; }
 .cell .lab { font-size: 12.5px; color: var(--ink-2); }
-.cell .val { font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cell .val { font-size: 16px; white-space: nowrap; max-width: 100%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .cell > * { position: relative; pointer-events: none; }
 button.cell:active, .key:active { box-shadow: inset 0 -1px 0 var(--key-edge); background: #d3dada; }
 .cell.on { background: var(--ink); color: #fff; box-shadow: inset 0 -3px 0 #000; }
@@ -104,11 +111,32 @@ button.cell:active, .key:active { box-shadow: inset 0 -1px 0 var(--key-edge); ba
 #metro { color: var(--ink-2); } #metro.on { background: var(--ink); color: #fff; box-shadow: inset 0 -3px 0 #000; }
 #bpm { gap: 3px; } #bpm .val { font-size: 23px; }
 
-#sheet { position: absolute; inset: 0; background: rgba(20, 24, 26, .6); display: grid; align-items: end; justify-items: center; z-index: 5; }
+#sheet { position: fixed; inset: 0; background: rgba(20, 24, 26, .6); display: grid; align-items: end; justify-items: center; z-index: 5; }
 #sheet > div { width: var(--width); background: var(--shell-hi); border-radius: 16px 16px 0 0; padding: 22px var(--side) max(16px, env(safe-area-inset-bottom)); }
 #sheet p { text-align: center; } #sheet .file { font-size: 18px; } #sheet .info { color: var(--ink-2); margin: 9px 0 20px; }
 #sheet > div > div { display: grid; grid-template-columns: 1fr 2fr; gap: var(--gap); }
 #sheet .key { height: 54px; font-size: 17px; } #sheet #save { background: var(--ink); color: #fff; box-shadow: inset 0 -3px 0 #000; }
+
+#projects { position: fixed; inset: 0; background: rgba(20, 24, 26, .6); display: grid; justify-items: center; z-index: 4; padding-top: var(--top); }
+#projects > div { width: var(--width); min-height: 0; height: 100%; overflow: hidden; background: var(--shell-hi); border-radius: 16px 16px 0 0; display: flex; flex-direction: column; padding: 0 var(--side) max(14px, env(safe-area-inset-bottom)); }
+#projects header { display: flex; justify-content: space-between; align-items: center; height: 54px; }
+#projects h1 { font-size: 21px; } #pclose { height: 44px; padding: 0 6px 0 20px; font-size: 16px; }
+#pnote { color: var(--ink-2); line-height: 1.3; min-height: 2.7em; }
+#plist, #plist * { touch-action: pan-y; }
+#plist { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; margin-bottom: 12px; }
+.prow { display: grid; grid-template-columns: 1fr 1fr auto; gap: 0 var(--gap); border-top: 1px solid #a3adb0; }
+.prow.here { box-shadow: inset 4px 0 0 #1b2aa8; }
+.pmain { grid-column: 1 / 3; text-align: left; padding: 13px 0 13px 13px; min-width: 0; display: grid; gap: 7px; }
+.pname { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; } .pinfo { font-size: 13.5px; color: var(--ink-2); }
+.pmore { padding: 0 8px 0 18px; font-size: 15px; color: #1b2aa8; }
+.prow input {
+  grid-column: 1 / -1; font: inherit; font-size: 17px; height: 46px; padding: 0 12px; margin: 0 0 var(--gap) 13px; color: var(--ink); background: #fff; min-width: 0;
+  border: 1px solid #7d888b; border-radius: 7px; user-select: text; -webkit-user-select: text;
+}
+.prow .key { height: 46px; margin-bottom: 13px; } .prow .key:not(.danger) { margin-left: 13px; } .prow .danger { grid-column: 2 / -1; color: #a81c15; }
+#projects footer { display: grid; grid-template-columns: 1.3fr 1.2fr 1fr; gap: var(--gap); } #projects footer .key { height: 52px; }
+#pnew { background: var(--ink); color: #fff; box-shadow: inset 0 -3px 0 #000; }
+#projects.busy > div { opacity: .7; }
 
 #turn { display: none; }
 @media (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {

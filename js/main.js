@@ -64,9 +64,9 @@ pads.addEventListener('click', e => {
 });
 
 // Keys for trying it on a computer
-const KEYS = '1234qwerasdfzxcv';
+const KEYS = '1234qwerasdfzxcv', modal = () => !$('#sheet').hidden || !$('#projects').hidden;
 addEventListener('keydown', e => {
-  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input') || modal()) return;
   const i = KEYS.indexOf(e.key.toLowerCase());
   if (i >= 0 && e.key.length === 1) padDown('k' + i, i, engine.timeOf(e));
   else if (e.key === ' ') { e.preventDefault(); app.playStop?.(); }
@@ -77,7 +77,7 @@ addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if
 
 document.addEventListener('touchstart', e => { if (e.target.closest?.('#pads, #lcd canvas, .fader')) e.preventDefault(); }, { passive: false });
 for (const t of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart', 'dragstart'])
-  document.addEventListener(t, e => e.preventDefault(), { passive: false });
+  document.addEventListener(t, e => { if (!e.target.closest?.(t === 'touchmove' ? '#plist' : 'input')) e.preventDefault(); }, { passive: false });
 
 // ---------- Mode switch and pages
 
@@ -164,16 +164,18 @@ function frame() {
 
   const b = state.bank, i = state.sel[b], p = state.pads[b][i], len = state.bars * 4;
   const beat = tr?.playing ? tr.heard() : null;
+  const fv = app.filterView?.();
   lcd.draw({
+    filter: fv,
     bank: b, sel: i, bpm: state.bpm,
-    title: b === 0 ? KIT[i].name : app.sample ? app.sample.name : 'No sample',
+    title: fv ? fv.title : b === 0 ? KIT[i].name : app.sample ? app.sample.name : 'No sample',
     wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Load to pick a file'],
     slices: b ? state.pads[1] : null, heads: heads(now),
     zoom: b && app.sample ? state.zoom ? 'All' : 'Zoom' : null,
     events: state.events, quant: state.quant, swing: state.swing, len, beat,
     icon: tr?.recording ? 'rec' : tr?.playing ? 'play' : 'stop',
     status: beat === null ? "1.1" : beat < 0 ? "IN " + (Math.floor(beat) + 5) : `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
-    foot: app.foot?.() ?? `Pad ${i + 1} V${p.vol} P${signed(p.pitch)}${p.rev ? ' Rev' : ''}${p.hold ? ' Hold' : ''}`,
+    foot: fv ? fv.foot : app.foot?.() ?? `Pad ${i + 1} V${p.vol} P${signed(p.pitch)}${p.rev ? ' Rev' : ''}${p.hold ? ' Hold' : ''}${p.ft ? ' ' + 'LHM'[p.ft - 1] + 'P' : ''}`,
     message: app.message,
   });
 }
@@ -181,14 +183,15 @@ function frame() {
 app.lcd = lcd;
 await import('./loopui.js');
 await import('./chopui.js');
+await import('./filterui.js');
 const { restore } = await import('./save.js');
+await import('./projectsui.js');
 
 addEventListener('resize', () => { lcd.fit(); app.dirty = true; });
 app.changed(false);
 lcd.fit();
 requestAnimationFrame(frame);
 await restore();
-if (state.bank === 1 && !app.sample) app.needSample();
 app.changed(false);
 app.ready = true;
 window.beatSketch = { app, engine, lcd }; // for the tests

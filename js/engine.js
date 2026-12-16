@@ -1,6 +1,7 @@
 // Web Audio: context life cycle, clock, voices.
 import { KIT, renderSound, renderClick } from './drums.js';
 import { encodeWav } from './wav.js';
+import { makeFilter } from './filter.js';
 
 // A voice graph lives on a live or an offline context; both play through the same code.
 export function makeGraph(ctx) {
@@ -12,8 +13,23 @@ export function makeGraph(ctx) {
   }
   clip.curve = curve;
   pre.gain.value = 0.8 / 4;
-  pre.connect(clip).connect(ctx.destination);
-  return { ctx, out: pre, voices: [] };
+  // Whole-track filter, before the limiter. Both routes stay connected and it fades between them, so switching never clicks.
+  const dry = ctx.createGain(), wet = ctx.createGain(), filt = makeFilter(ctx, { ft: 1, fc: 100, fr: 0 });
+  wet.gain.value = 0;
+  pre.connect(dry).connect(clip);
+  pre.connect(filt.input); filt.output.connect(wet).connect(clip);
+  clip.connect(ctx.destination);
+  let last = '';
+  const setFilter = (f, smooth = true) => {
+    const key = [f.ft, f.fc, f.fr].join();
+    if (key === last) return;
+    last = key;
+    filt.set(f, smooth);
+    const on = f.ft ? 1 : 0, t = ctx.currentTime;
+    if (!smooth) { dry.gain.value = 1 - on; wet.gain.value = on; return; }
+    for (const [g, v] of [[dry.gain, 1 - on], [wet.gain, on]]) { g.cancelScheduledValues(t); g.setTargetAtTime(v, t, 0.008); }
+  };
+  return { ctx, out: pre, voices: [], setFilter };
 }
 
 // Silences a voice at time t with a few milliseconds of fade.
@@ -42,8 +58,10 @@ export function startVoice(graph, spec) {
     amp.gain.setValueAtTime(spec.gain, end - o);
     amp.gain.linearRampToValueAtTime(0, end);
   } else amp.gain.value = spec.gain;
-  src.connect(amp).connect(cut).connect(graph.out);
-  const v = { ...spec, graph, src, cut, when, end };
+  const filt = spec.filter ? makeFilter(ctx, spec.filter) : null;
+  if (filt) { src.connect(filt.input); filt.output.connect(amp); } else src.connect(amp);
+  amp.connect(cut).connect(graph.out);
+  const v = { ...spec, graph, src, cut, filt, when, end };
   src.start(when, spec.offset, spec.len);
   // A pad never overlaps itself, and open and closed hats share one voice.
   for (const u of graph.voices) {
@@ -80,6 +98,7 @@ export class Engine {
     const AC = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AC({ latencyHint: 'interactive' });
     this.graph = makeGraph(this.ctx);
+    if (this.track) this.graph.setFilter(this.track, false);
     this.clickOut = this.ctx.createGain();
     this.clickOut.connect(this.ctx.destination);
     this.offset = null;
@@ -146,6 +165,7 @@ export class Engine {
   }
 
   play(spec) { return startVoice(this.graph, spec); }
+  setTrackFilter(f) { this.track = f; this.graph.setFilter(f); }
   click(when, accent) {
     const s = this.ctx.createBufferSource();
     s.buffer = this.clicks[+accent];

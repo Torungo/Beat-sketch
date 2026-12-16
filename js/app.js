@@ -1,16 +1,18 @@
 // Shared project state, undo, and turning a pad into something playable.
 import { KIT } from './drums.js';
 
-const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false });
+const filter = () => ({ ft: 0, fc: 50, fr: 15 }); // see filter.js
+const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false, ...filter() });
 export const fresh = () => ({
   bpm: 90, bars: 2, quant: [3, 3], swing: 50, overdub: true, metro: true,
   bank: 0, sel: [12, 0], zoom: false,
   pads: [Array.from({ length: 16 }, pad), Array.from({ length: 16 }, () => ({ ...pad(), s: null, e: null }))],
   events: [],
+  track: filter(),
 });
 
 // What undo restores. Where you are looking (bank, selected pad, zoom) is left alone.
-const UNDOABLE = ['bpm', 'bars', 'quant', 'swing', 'overdub', 'pads', 'events'];
+const UNDOABLE = ['bpm', 'bars', 'quant', 'swing', 'overdub', 'pads', 'events', 'track'];
 
 export const app = {
   state: fresh(),
@@ -58,7 +60,7 @@ export const app = {
   // Everything the engine needs to sound a pad, or null when the pad is empty.
   spec(bank, i, reversed = this.reversed) {
     const p = this.state.pads[bank][i], rate = 2 ** (p.pitch / 12), gain = (p.vol / 100) ** 1.6;
-    const base = { bank, pad: i, rate, gain, hold: undefined, rev: p.rev };
+    const base = { bank, pad: i, rate, gain, hold: undefined, rev: p.rev, filter: p.ft ? { ft: p.ft, fc: p.fc, fr: p.fr } : null };
     if (bank === 0) {
       const buffer = this.engine.kit[i], len = buffer.duration;
       return { ...base, buffer: p.rev ? reversed.get(this, 'd' + i, buffer, 0, len) : buffer, offset: 0, len, at: 0, group: KIT[i].choke ?? 'd' + i, fade: p.rev };
