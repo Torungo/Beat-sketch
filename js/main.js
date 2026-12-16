@@ -74,7 +74,7 @@ addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if
 
 // ---------- Keep iOS gestures off the instrument
 
-document.addEventListener('touchstart', e => { if (e.target.closest?.('#pads, #lcd, .fader')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchstart', e => { if (e.target.closest?.('#pads, #lcd canvas, .fader')) e.preventDefault(); }, { passive: false });
 for (const t of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart', 'dragstart'])
   document.addEventListener(t, e => e.preventDefault(), { passive: false });
 
@@ -175,6 +175,9 @@ function frame() {
     message: app.message,
   });
 }
+
+app.lcd = lcd;
+await import('./chopui.js');
 
 addEventListener('resize', () => { lcd.fit(); app.dirty = true; });
 app.changed(false);
