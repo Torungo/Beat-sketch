@@ -1,5 +1,5 @@
 // Keeps the whole app on the phone. VERSION and FILES are written by tools/release.mjs: run it after every change.
-const VERSION = 'f086b0d7ef';
+const VERSION = 'a7cd61bfdb';
 const FILES = ["./","style.css","manifest.webmanifest","js/app.js","js/chop.js","js/chopui.js","js/drums.js","js/engine.js","js/export.js","js/filter.js","js/filterui.js","js/font.js","js/lcd.js","js/loopui.js","js/main.js","js/projectsui.js","js/pwa.js","js/save.js","js/seq.js","js/share.js","js/store.js","js/ui.js","js/wav.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512-maskable.png","icons/icon-512.png"];
 const PREFIX = 'beat-sketch-', CACHE = PREFIX + VERSION;
 

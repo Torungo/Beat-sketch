@@ -44,7 +44,9 @@ export function cutVoice(v, t, fade = 0.004) {
   v.src.stop(t + fade + 0.001);
 }
 
-// spec: { buffer, offset, len (seconds of buffer), rate, gain, when, hold (seconds or undefined), group, fade, ...info }
+const TOGETHER = 0.05; // seconds: pads pressed closer than this count as one chord
+
+// spec: { buffer, offset, len (seconds of buffer), rate, gain, when, hold (seconds or undefined), group, mute, fade, ...info }
 export function startVoice(graph, spec) {
   const { ctx } = graph, when = Math.max(spec.when ?? 0, ctx.currentTime);
   const src = ctx.createBufferSource(), amp = ctx.createGain(), cut = ctx.createGain();
@@ -65,7 +67,9 @@ export function startVoice(graph, spec) {
   src.start(when, spec.offset, spec.len);
   // A pad never overlaps itself, and open and closed hats share one voice.
   for (const u of graph.voices) {
-    if (u.group !== v.group) continue;
+    const same = u.group === v.group;
+    // Chops cut each other off, except when they land together.
+    if (!same && !(u.mute && u.mute === v.mute && Math.abs(u.when - when) > TOGETHER)) continue;
     if (u.when <= when) cutVoice(u, when); else cutVoice(v, u.when);
   }
   if (spec.hold !== undefined) cutVoice(v, when + spec.hold, 0.006);

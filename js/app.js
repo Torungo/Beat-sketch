@@ -67,7 +67,7 @@ export const app = {
     }
     if (!this.sample || p.s === null) return null;
     const { buffer } = this.sample, len = p.e - p.s;
-    return { ...base, buffer: p.rev ? reversed.get(this, 'c' + i, buffer, p.s, p.e) : buffer, offset: p.rev ? 0 : p.s, len, at: p.s, group: 'c' + i, fade: true };
+    return { ...base, buffer: p.rev ? reversed.get(this, 'c' + i, buffer, p.s, p.e) : buffer, offset: p.rev ? 0 : p.s, len, at: p.s, group: 'c' + i, mute: 'chop', fade: true };
   },
 
   // Backwards copies are made when a pad changes, not when it is hit.

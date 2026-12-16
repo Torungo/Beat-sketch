@@ -4,9 +4,9 @@
   --drums: #ff9147; --chop: #55c3f2; --rec: #d42a22;
   --bank: var(--drums); --gap: 7px; --side: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
   --width: min(100vw, 460px);
-  --clear: 0px; --top: calc(env(safe-area-inset-top) + var(--clear) + 17px);
+  --clear: 0px; --top: calc(env(safe-area-inset-top) + var(--clear) + 14px);
 }
-@media (display-mode: standalone) { :root { --clear: min(env(safe-area-inset-top), 28px); } }
+@media (display-mode: standalone) { :root { --clear: min(env(safe-area-inset-top), 21px); } }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bezel); }
 
@@ -41,7 +41,7 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
   padding: var(--top) var(--side) 12px;
 }
 #lcd {
-  position: relative; height: 100%; padding: 0; background: #1b2aa8; border-radius: 4px;
+  position: relative; z-index: 2; height: 100%; padding: 0; background: #1b2aa8; border-radius: 4px;
   box-shadow: 0 0 0 5px #1b2aa8, 0 0 0 6px #0d1556;
   margin: 0 5px;
 }

@@ -8,6 +8,7 @@ A pocket drum machine and sample chopper for iPhone. Plain HTML, CSS and JavaScr
 - **Sample** loads an audio file and cuts it up: 16 equal slices, at the hits, or by tapping any pad while it plays (tap the waveform to jump ahead).
 - **Pad** sets volume, pitch, reverse and one-shot or hold for the selected pad. Pitch also changes speed, like a classic sampler.
 - **Waveform**: drag near the start or end of the selected slice to move it. Tap a slice to select it. Zoom is at the top right of the screen.
+- A chop stops when another chop starts, unless they are pressed together. Drums never cut chops.
 - **Filter** adds a low, high or mid pass to the selected pad, or to the whole track. Both can be on at once. Slide a finger on the screen to sweep: sideways is cutoff, up is resonance.
 - **Loop** sets length, quantize, swing and overdub. Quantize is separate for drums and chops and never alters what you played, so it can be changed or turned off later. Swing moves quantized hits.
 - **Overdub: Layer** keeps adding. **Replace** records one pass and replaces only the bank you play.
