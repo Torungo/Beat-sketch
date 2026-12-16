@@ -8,7 +8,8 @@ import { mod } from './seq.js';
 
 const { state } = app;
 app.engine = new Engine(s => {
-  if (s === 'interrupted' || s === 'suspended') app.interrupted = true;
+  if (s === 'reopened') app.transport?.stop(); // a new audio clock starts from zero
+  if (s === 'interrupted' && !document.hidden) app.say('Tap to bring back the sound', 5000);
   app.dirty = true;
 });
 const engine = app.engine, lcd = new Lcd($('#lcd canvas')), kitLines = engine.kit.map(outline);
@@ -31,12 +32,12 @@ function padDown(id, i, time) {
   const bank = state.bank;
   if (bank === 1 && app.chopTap?.(time)) { flash(i, performance.now() + 120); return; }
   const spec = app.spec(bank, i);
-  state.sel[bank] = i; app.changed(false);
-  if (!spec) { app.say(app.sample ? `Pad ${i + 1} is empty` : 'Load a sample first'); return; }
-  const voice = engine.play({ ...spec, when: 0 });
+  if (!spec) { state.sel[bank] = i; app.changed(false); app.say(app.sample ? `Pad ${i + 1} is empty` : 'Load a sample first'); return; }
+  const voice = engine.play({ ...spec, when: 0 }); // sound first, screen after
   const event = app.transport?.record(bank, i, time) ?? null;
   held.set(id, { bank, i, voice, event });
   flash(i, performance.now() + 110);
+  if (state.sel[bank] !== i) { state.sel[bank] = i; app.changed(false); }
 }
 function padUp(id, time) {
   const h = held.get(id);
@@ -128,6 +129,7 @@ app.listeners.push(() => {
 
 const flashes = []; // { time, bank, pad } for hits played by the loop
 app.flashLater = f => flashes.push(f);
+app.clearFlashes = () => { flashes.length = 0; };
 
 function waveView() {
   const { bank } = state, i = state.sel[bank];
@@ -177,10 +179,16 @@ function frame() {
 }
 
 app.lcd = lcd;
+await import('./loopui.js');
 await import('./chopui.js');
+const { restore } = await import('./save.js');
 
 addEventListener('resize', () => { lcd.fit(); app.dirty = true; });
 app.changed(false);
 lcd.fit();
 requestAnimationFrame(frame);
+await restore();
+if (state.bank === 1 && !app.sample) app.needSample();
+app.changed(false);
+app.ready = true;
 window.beatSketch = { app, engine, lcd }; // for the tests

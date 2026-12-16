@@ -1,6 +1,6 @@
 // Keeps the whole app on the phone. VERSION and FILES are written by tools/release.mjs: run it after every change.
-const VERSION = '432ffabde0';
-const FILES = ["./","style.css","manifest.webmanifest","js/app.js","js/chop.js","js/chopui.js","js/drums.js","js/engine.js","js/font.js","js/lcd.js","js/main.js","js/pwa.js","js/seq.js","js/ui.js","js/wav.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512-maskable.png","icons/icon-512.png"];
+const VERSION = '42c32b833c';
+const FILES = ["./","style.css","manifest.webmanifest","js/app.js","js/chop.js","js/chopui.js","js/drums.js","js/engine.js","js/export.js","js/font.js","js/lcd.js","js/loopui.js","js/main.js","js/pwa.js","js/save.js","js/seq.js","js/store.js","js/ui.js","js/wav.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512-maskable.png","icons/icon-512.png"];
 const PREFIX = 'beat-sketch-', CACHE = PREFIX + VERSION;
 
 self.addEventListener('install', e => e.waitUntil(

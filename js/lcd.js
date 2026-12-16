@@ -114,8 +114,8 @@ export class Lcd {
     }
     for (const e of m.events) {
       if (e.t >= m.len) continue;
-      const X = Math.min(w - 2, Math.round(mod(place(e.t, m.quant[e.b], m.swing), m.len) / m.len * w));
-      r(e.b === m.bank ? INK : MID, X, sy + (e.b ? 8 + (e.p >> 2) : e.p >> 1), 2, 1);
+      const X = Math.min(w - 3, Math.round(mod(place(e.t, m.quant[e.b], m.swing), m.len) / m.len * w));
+      r(e.b === m.bank ? INK : MID, X, sy + (e.b ? 9 + (e.p >> 2) : e.p >> 1), 3, e.b ? 1 : 2);
     }
     if (m.beat !== null && m.beat >= 0) r(INK, Math.min(w - 1, m.beat / m.len * w), sy, 1, STRIP);
 

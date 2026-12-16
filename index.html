@@ -30,7 +30,8 @@
     <div id="tabs" role="tablist" aria-label="Controls">
       <button role="tab" data-page="sample">Sample</button>
       <button role="tab" data-page="pad">Pad</button>
-      <!--TABS-->
+      <button role="tab" data-page="loop">Loop</button>
+      <button role="tab" data-page="file">File</button>
     </div>
   </div>
 
@@ -48,13 +49,36 @@
       <button class="cell" id="tap"><span class="lab">Chop by ear</span><span class="val">Tap</span></button>
       <input type="file" id="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.aif,.aiff,.flac,.caf" hidden>
     </div>
-    <!--PAGES-->
+    <div class="page" data-page="loop">
+      <button class="cell" id="bars"><span class="lab">Length</span><span class="val"></span></button>
+      <button class="cell" id="quant"><span class="lab">Quantize</span><span class="val"></span></button>
+      <div class="cell fader" id="swing" tabindex="0"><span class="lab">Swing</span><span class="val"></span></div>
+      <button class="cell" id="overdub"><span class="lab">Overdub</span><span class="val"></span></button>
+    </div>
+    <div class="page" data-page="file">
+      <button class="cell" id="export"><span class="lab">Loop as WAV</span><span class="val">Export</span></button>
+      <button class="cell" id="clearpad"><span class="lab">This pad</span><span class="val">Clear</span></button>
+      <button class="cell" id="clearloop"><span class="lab">Whole loop</span><span class="val">Clear</span></button>
+      <button class="cell" id="new"><span class="lab">Project</span><span class="val">New</span></button>
+    </div>
   </div>
 
   <div id="pads" aria-label="Pads"></div>
-  <!--TRANSPORT-->
+  <div id="transport" aria-label="Transport">
+    <button class="key" id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></button>
+    <button class="key" id="rec" aria-label="Record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg></button>
+    <button class="key" id="stop" aria-label="Stop"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/></svg></button>
+    <div class="cell fader" id="bpm" tabindex="0"><span class="val"></span><span class="lab">BPM</span></div>
+    <button class="key" id="metro" aria-label="Metronome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3h6l4 18H5zM6.5 15h11M12 15l6-10"/></svg></button>
+    <button class="key" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-4"/></svg></button>
+  </div>
 </main>
-<!--SHEET-->
+<div id="sheet" hidden>
+  <div role="dialog" aria-modal="true" aria-label="Export">
+    <p class="file"></p><p class="info"></p>
+    <div><button class="key" id="close">Close</button><button class="key" id="save">Save or share</button></div>
+  </div>
+</div>
 <div id="turn">Turn your phone upright to play.</div>
 <div id="live" role="status" aria-live="polite"></div>
 </body>
