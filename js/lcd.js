@@ -1,0 +1,133 @@
+// The sampler screen. Everything is drawn on a real grid of 2-point dots.
+import { drawText, textWidth, clean } from './font.js';
+import { place, mod } from './seq.js';
+
+const BG = '#1b2aa8', INK = '#eef3ff', MID = '#93a0f2', DIM = '#4756d0';
+const DOT = 2, HEAD = 12, STRIP = 13, FOOT = 10;
+
+const STEP = 512;
+// Coarse outline of a long buffer, so a zoomed-out view never has to read every frame.
+export function outline(buffer) {
+  const n = Math.ceil(buffer.length / STEP), lo = new Float32Array(n), hi = new Float32Array(n);
+  let peak = 1e-4;
+  for (let c = 0; c < Math.min(2, buffer.numberOfChannels); c++) {
+    const d = buffer.getChannelData(c);
+    for (let i = 0; i < n; i++) {
+      let a = lo[i], b = hi[i];
+      for (let j = i * STEP, e = Math.min(d.length, j + STEP); j < e; j++) { const v = d[j]; if (v < a) a = v; else if (v > b) b = v; }
+      lo[i] = a; hi[i] = b; peak = Math.max(peak, -a, b);
+    }
+  }
+  return { lo, hi, peak };
+}
+
+function columns(buffer, line, from, to, n) {
+  const out = new Float32Array(n * 2), sr = buffer.sampleRate, per = (to - from) * sr / n;
+  const d = buffer.getChannelData(0), coarse = per > STEP * 2;
+  for (let i = 0; i < n; i++) {
+    let a = 0, b = 0;
+    const s = from * sr + i * per, e = s + Math.max(1, per);
+    if (coarse) for (let j = Math.max(0, Math.floor(s / STEP)); j < Math.min(line.lo.length, e / STEP); j++) { a = Math.min(a, line.lo[j]); b = Math.max(b, line.hi[j]); }
+    else for (let j = Math.max(0, Math.floor(s)); j < Math.min(d.length, e); j++) { const v = d[j]; if (v < a) a = v; else if (v > b) b = v; }
+    out[i * 2] = a / line.peak; out[i * 2 + 1] = b / line.peak;
+  }
+  return out;
+}
+
+export class Lcd {
+  constructor(canvas) {
+    this.canvas = canvas; this.g = canvas.getContext('2d'); this.key = null;
+    this.fit();
+  }
+  fit() {
+    const box = this.canvas.parentElement, w = Math.floor(box.clientWidth / DOT), h = Math.floor(box.clientHeight / DOT);
+    if (w === this.w && h === this.h || w < 40 || h < 40) return;
+    this.w = this.canvas.width = w; this.h = this.canvas.height = h;
+    this.canvas.style.width = w * DOT + 'px'; this.canvas.style.height = h * DOT + 'px';
+    this.key = null;
+  }
+  // Waveform area in page points, for touch.
+  get wave() { return { top: HEAD * DOT, height: (this.h - HEAD - STRIP - FOOT - 2) * DOT, width: this.w * DOT }; }
+
+  // m: { bank, title, bpm, wave: { buffer, line, from, to, id } | null, empty: [lines], slices, sel, heads: [seconds],
+  //      zoom, events, quant, swing, len, beat, status, foot, message }
+  draw(m) {
+    const { g, w, h } = this, r = (c, x, y, a, b) => { g.fillStyle = c; g.fillRect(Math.round(x), y, a, b); };
+    r(BG, 0, 0, w, h);
+
+    // Top line: mode, name, tempo
+    const mode = m.bank ? 'CHOP' : 'DRUMS', mw = textWidth(mode) + 4;
+    r(INK, 0, 0, mw, 9); g.fillStyle = BG; drawText(g, mode, 2, 1);
+    const bpm = m.bpm + ' BPM', bx = w - textWidth(bpm);
+    g.fillStyle = INK; drawText(g, bpm, bx, 1);
+    const room = Math.floor((bx - mw - 10) / 6);
+    let t = clean(m.title); if (t.length > room) t = t.slice(0, room - 1).trimEnd() + '.';
+    drawText(g, t, mw + 5, 1);
+
+    // Waveform
+    const top = HEAD, H = h - HEAD - STRIP - FOOT - 2, half = (H - 1) / 2, midY = top + Math.floor(half);
+    if (m.wave) {
+      const { buffer, line, from, to, id } = m.wave, key = id + '|' + from + '|' + to + '|' + w;
+      if (key !== this.key) { this.key = key; this.cols = columns(buffer, line, from, to, w); }
+      const x = s => (s - from) / (to - from) * w;
+      const s = m.slices && m.slices[m.sel], a = s && s.s !== null ? x(s.s) : 0, b = s && s.s !== null ? Math.max(a + 1, x(s.e)) : m.slices ? 0 : w;
+      if (m.slices && b > a) r(INK, a, top, Math.round(b) - Math.round(a), H);
+      for (let i = 0; i < w; i++) {
+        const inside = i >= Math.round(a) && i < Math.round(b), y0 = midY - Math.round(this.cols[i * 2 + 1] * half), y1 = midY - Math.round(this.cols[i * 2] * half);
+        g.fillStyle = m.slices ? inside ? BG : MID : INK;
+        g.fillRect(i, y0, 1, y1 - y0 + 1);
+      }
+      if (m.slices) {
+        m.slices.forEach((q, i) => {
+          if (q.s === null || i === m.sel) return;
+          const X = Math.round(x(q.s));
+          if (X < 0 || X >= w) return;
+          g.fillStyle = X >= a && X < b ? BG : INK;
+          for (let y = top; y < top + H; y += 2) g.fillRect(X, y, 1, 1);
+          g.fillRect(X, top, 3, 2);
+        });
+        if (b > a) { // handles: start flag at the top, end flag at the bottom
+          const A = Math.round(a), B = Math.round(b);
+          r(INK, A, top - 2, 1, H + 2); r(INK, A - 5, top - 2, 6, 5);
+          r(INK, B - 1, top, 1, H + 2); r(INK, B - 1, top + H - 3, 6, 5);
+        }
+      }
+      for (const p of m.heads) {
+        const X = Math.round(x(p));
+        if (X >= 0 && X < w) { r(BG, X - 1, top, 3, H); r(INK, X, top, 1, H); }
+      }
+      if (m.zoom) {
+        const zw = textWidth(m.zoom) + 4;
+        r(BG, w - zw - 1, top, zw + 1, 11); r(MID, w - zw, top, zw, 10);
+        g.fillStyle = BG; drawText(g, m.zoom, w - zw + 2, top + 1);
+      }
+    } else (m.empty || []).forEach((s, i) => {
+      g.fillStyle = i ? MID : INK;
+      drawText(g, s, Math.round((w - textWidth(s)) / 2), Math.round(top + H / 2 - m.empty.length * 5.5 + i * 11) + 2);
+    });
+
+    // Loop strip: drum hits in the upper rows, chops in the lower rows
+    const sy = h - FOOT - STRIP;
+    for (let b = 0; b <= m.len; b++) {
+      const X = Math.min(w - 1, Math.round(b / m.len * w));
+      if (b % 4 === 0) r(DIM, X, sy, 1, STRIP); else r(DIM, X, sy + 5, 1, 3);
+    }
+    for (const e of m.events) {
+      if (e.t >= m.len) continue;
+      const X = Math.min(w - 2, Math.round(mod(place(e.t, m.quant[e.b], m.swing), m.len) / m.len * w));
+      r(e.b === m.bank ? INK : MID, X, sy + (e.b ? 8 + (e.p >> 2) : e.p >> 1), 2, 1);
+    }
+    if (m.beat !== null && m.beat >= 0) r(INK, Math.min(w - 1, m.beat / m.len * w), sy, 1, STRIP);
+
+    // Bottom line: message, or pad info and transport
+    const fy = h - 8;
+    g.fillStyle = INK;
+    if (m.message) { r(INK, 0, fy - 1, w, 9); g.fillStyle = BG; drawText(g, m.message.slice(0, Math.floor(w / 6)), 2, fy); return; }
+    const sx = w - textWidth(m.status);
+    drawText(g, m.foot.slice(0, Math.floor((sx - 16) / 6)), 0, fy);
+    drawText(g, m.status, sx, fy);
+    if (m.icon === 'play') for (let i = 0; i < 4; i++) g.fillRect(sx - 9 + i, fy + i, 1, 7 - i * 2);
+    else if (m.icon === 'rec') { g.fillRect(sx - 10, fy + 1, 5, 5); g.fillRect(sx - 9, fy, 3, 7); }
+    else g.fillRect(sx - 10, fy + 1, 5, 5);
+  }
+}

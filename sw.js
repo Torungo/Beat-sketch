@@ -1,0 +1,23 @@
+// Keeps the whole app on the phone. VERSION and FILES are written by tools/release.mjs: run it after every change.
+const VERSION = 'e1ba1f968c';
+const FILES = ["./","style.css","manifest.webmanifest","js/app.js","js/drums.js","js/engine.js","js/font.js","js/lcd.js","js/main.js","js/pwa.js","js/seq.js","js/ui.js","js/wav.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512-maskable.png","icons/icon-512.png"];
+const PREFIX = 'beat-sketch-', CACHE = PREFIX + VERSION;
+
+self.addEventListener('install', e => e.waitUntil(
+  // 'reload' skips the browser's own cache, so a new version never mixes old and new files.
+  caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith(PREFIX) && k !== CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
+self.addEventListener('message', e => { if (e.data === 'update') self.skipWaiting(); });
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    const hit = await c.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true });
+    return hit || fetch(e.request);
+  })());
+});

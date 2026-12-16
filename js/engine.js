@@ -1,0 +1,162 @@
+// Web Audio: context life cycle, clock, voices.
+import { KIT, renderSound, renderClick } from './drums.js';
+import { encodeWav } from './wav.js';
+
+// A voice graph lives on a live or an offline context; both play through the same code.
+export function makeGraph(ctx) {
+  const pre = ctx.createGain(), clip = ctx.createWaveShaper(), n = 4097, curve = new Float32Array(n);
+  // Soft limiter without look-ahead, so it adds no delay. Straight up to 0.75, then rounds off below 1.
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1) * 2 - 1) * 4, a = Math.abs(x);
+    curve[i] = Math.sign(x) * (a < 0.75 ? a : 0.75 + 0.24 * Math.tanh((a - 0.75) / 0.24));
+  }
+  clip.curve = curve;
+  pre.gain.value = 0.8 / 4;
+  pre.connect(clip).connect(ctx.destination);
+  return { ctx, out: pre, voices: [] };
+}
+
+// Silences a voice at time t with a few milliseconds of fade.
+export function cutVoice(v, t, fade = 0.004) {
+  if (t >= v.end) return;
+  t = Math.max(t, v.graph.ctx.currentTime);
+  v.end = Math.max(t, v.when);
+  if (t <= v.when) { v.cut.gain.cancelScheduledValues(0); v.cut.gain.setValueAtTime(0, 0); v.src.stop(v.when); return; }
+  v.cut.gain.cancelScheduledValues(0);
+  v.cut.gain.setValueAtTime(1, t);
+  v.cut.gain.linearRampToValueAtTime(0, t + fade);
+  v.src.stop(t + fade + 0.001);
+}
+
+// spec: { buffer, offset, len (seconds of buffer), rate, gain, when, hold (seconds or undefined), group, fade, ...info }
+export function startVoice(graph, spec) {
+  const { ctx } = graph, when = Math.max(spec.when ?? 0, ctx.currentTime);
+  const src = ctx.createBufferSource(), amp = ctx.createGain(), cut = ctx.createGain();
+  src.buffer = spec.buffer;
+  src.playbackRate.value = spec.rate;
+  const dur = spec.len / spec.rate, end = when + dur;
+  if (spec.fade) {
+    const f = Math.min(0.002, dur / 4), o = Math.min(0.004, dur / 4);
+    amp.gain.setValueAtTime(0, when);
+    amp.gain.linearRampToValueAtTime(spec.gain, when + f);
+    amp.gain.setValueAtTime(spec.gain, end - o);
+    amp.gain.linearRampToValueAtTime(0, end);
+  } else amp.gain.value = spec.gain;
+  src.connect(amp).connect(cut).connect(graph.out);
+  const v = { ...spec, graph, src, cut, when, end };
+  src.start(when, spec.offset, spec.len);
+  // A pad never overlaps itself, and open and closed hats share one voice.
+  for (const u of graph.voices) {
+    if (u.group !== v.group) continue;
+    if (u.when <= when) cutVoice(u, when); else cutVoice(v, u.when);
+  }
+  if (spec.hold !== undefined) cutVoice(v, when + spec.hold, 0.006);
+  graph.voices.push(v);
+  src.onended = () => {
+    const i = graph.voices.indexOf(v);
+    if (i >= 0) graph.voices.splice(i, 1);
+    cut.disconnect();
+  };
+  return v;
+}
+
+export class Engine {
+  constructor(onState) {
+    this.onState = onState;
+    this.offset = null; this.checked = 0;
+    // 'playback' is what lets sound through when the iPhone's silent switch is on (iOS 16.4 and later).
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    this.open();
+    const sr = this.ctx.sampleRate;
+    this.kit = KIT.map((k, i) => this.toBuffer([renderSound(i, sr)], sr));
+    this.clicks = [false, true].map(a => this.toBuffer([renderClick(sr, a)], sr));
+    const wake = () => this.wake();
+    for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, wake, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.wake(); });
+    addEventListener('pageshow', wake);
+  }
+
+  open() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AC({ latencyHint: 'interactive' });
+    this.graph = makeGraph(this.ctx);
+    this.clickOut = this.ctx.createGain();
+    this.clickOut.connect(this.ctx.destination);
+    this.offset = null;
+    this.ctx.onstatechange = () => { this.offset = null; this.onState(this.ctx.state); };
+  }
+
+  get running() { return this.ctx.state === 'running'; }
+
+  // Called on every touch and when the app returns to the front. iOS reports 'interrupted' after calls and Siri.
+  wake() {
+    if (!this.running) { this.ctx.resume().catch(() => {}); this.silentSwitch(); return; }
+    const p = performance.now();
+    if (p - this.checked < 2000) return;
+    this.checked = p;
+    // After some interruptions iOS says 'running' while the clock stands still.
+    const { ctx } = this, t = ctx.currentTime, stuck = () => this.ctx === ctx && this.running && !document.hidden && ctx.currentTime === t;
+    setTimeout(() => {
+      if (!stuck()) return;
+      ctx.suspend().then(() => ctx.resume()).catch(() => {});
+      setTimeout(() => { if (stuck()) this.reopen(); }, 700);
+    }, 350);
+  }
+
+  reopen() {
+    this.onState('reopened');
+    this.ctx.onstatechange = null;
+    this.ctx.close().catch(() => {});
+    this.open();
+    this.ctx.resume().catch(() => {});
+  }
+
+  // Older iOS has no audioSession: a looping silent <audio> element moves the page to the media channel.
+  silentSwitch() {
+    if (navigator.audioSession || this.tag || !/iP(hone|ad|od)/.test(navigator.userAgent)) return;
+    const a = document.createElement('audio');
+    a.src = URL.createObjectURL(encodeWav([new Float32Array(4410)], 44100)); a.loop = true; a.setAttribute('playsinline', '');
+    a.play().then(() => { this.tag = a; }, () => {});
+  }
+
+  toBuffer(channels, sr) {
+    const b = this.ctx.createBuffer(channels.length, channels[0].length, sr);
+    channels.forEach((c, i) => b.copyToChannel(c, i));
+    return b;
+  }
+
+  // currentTime moves in steps; performance.now() fills in between them so taps are timed exactly.
+  now() {
+    const t = this.ctx.currentTime;
+    if (!this.running) return t;
+    const p = performance.now() / 1000, o = t - p;
+    if (this.offset === null || o < this.offset - 0.08) this.offset = o;
+    else this.offset = Math.max(o, this.offset - (p - this.offsetAt) * 0.0005);
+    this.offsetAt = p;
+    return p + this.offset;
+  }
+  timeOf(event) {
+    const ago = (performance.now() - event.timeStamp) / 1000;
+    return this.now() - (ago > 0 && ago < 0.15 ? ago : 0);
+  }
+  // Delay between scheduling a sound and hearing it (large on Bluetooth).
+  latency() {
+    const l = this.ctx.outputLatency;
+    return l > 0 && l < 0.6 ? l : this.ctx.baseLatency || 0;
+  }
+
+  play(spec) { return startVoice(this.graph, spec); }
+  click(when, accent) {
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.clicks[+accent];
+    s.connect(this.clickOut);
+    s.start(Math.max(when, this.ctx.currentTime));
+    (this.pendingClicks ??= new Set()).add(s);
+    s.onended = () => this.pendingClicks.delete(s);
+  }
+  silence() {
+    const t = this.ctx.currentTime;
+    for (const v of [...this.graph.voices]) cutVoice(v, t);
+    for (const s of this.pendingClicks ?? []) s.stop();
+  }
+}

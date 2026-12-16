@@ -1,0 +1,40 @@
+// Small control helpers shared by the panels.
+export const $ = s => document.querySelector(s);
+
+// A cell you drag sideways to change a value. Also works with arrow keys and VoiceOver.
+export function slider(el, { get, set, min, max, step = 1, travel = 200, label, text, tap }) {
+  let drag = null;
+  el.setAttribute('role', 'slider'); el.setAttribute('aria-label', label);
+  el.setAttribute('aria-valuemin', min); el.setAttribute('aria-valuemax', max);
+  const clamp = v => Math.max(min, Math.min(max, Math.round(v / step) * step));
+  const put = v => { v = clamp(v); if (v !== get()) set(v); };
+  el.addEventListener('pointerdown', e => {
+    el.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, v: get(), moved: false };
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < 5) return;
+    if (!drag.moved) { drag.moved = true; drag.x += Math.sign(dx) * 5; el.classList.add('dragging'); }
+    put(drag.v + (e.clientX - drag.x) / travel * (max - min));
+  });
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const was = drag; drag = null; el.classList.remove('dragging');
+    if (!was.moved && e.type === 'pointerup' && tap) tap(e);
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('keydown', e => {
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (d) { e.preventDefault(); e.stopPropagation(); put(get() + d * step); }
+  });
+  return () => {
+    const v = get(), s = text(v);
+    el.querySelector('.val').textContent = s;
+    el.setAttribute('aria-valuenow', v); el.setAttribute('aria-valuetext', s);
+    el.style.setProperty('--fill', (v - min) / (max - min));
+  };
+}
+
+export function toggle(el, on) { el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); }

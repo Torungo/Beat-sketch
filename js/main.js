@@ -1,0 +1,183 @@
+import './pwa.js';
+import { app } from './app.js';
+import { KIT } from './drums.js';
+import { Engine, cutVoice } from './engine.js';
+import { Lcd, outline } from './lcd.js';
+import { $, slider, toggle } from './ui.js';
+import { mod } from './seq.js';
+
+const { state } = app;
+app.engine = new Engine(s => {
+  if (s === 'interrupted' || s === 'suspended') app.interrupted = true;
+  app.dirty = true;
+});
+const engine = app.engine, lcd = new Lcd($('#lcd canvas')), kitLines = engine.kit.map(outline);
+
+// ---------- Pads
+
+const padEls = KIT.map((k, i) => {
+  const b = document.createElement('button');
+  b.className = 'pad'; b.dataset.pad = i;
+  b.innerHTML = `<span class="num">${i + 1}</span><span class="name"></span>`;
+  $('#pads').append(b);
+  return b;
+});
+const held = new Map(); // pointer id or key -> what it is holding down
+const lit = padEls.map(() => 0);
+
+function flash(i, until) { lit[i] = Math.max(lit[i], until); padEls[i].classList.add('lit'); app.dirty = true; }
+
+function padDown(id, i, time) {
+  const bank = state.bank;
+  if (bank === 1 && app.chopTap?.(time)) { flash(i, performance.now() + 120); return; }
+  const spec = app.spec(bank, i);
+  state.sel[bank] = i; app.changed(false);
+  if (!spec) { app.say(app.sample ? `Pad ${i + 1} is empty` : 'Load a sample first'); return; }
+  const voice = engine.play({ ...spec, when: 0 });
+  const event = app.transport?.record(bank, i, time) ?? null;
+  held.set(id, { bank, i, voice, event });
+  flash(i, performance.now() + 110);
+}
+function padUp(id, time) {
+  const h = held.get(id);
+  if (!h) return;
+  held.delete(id);
+  app.transport?.release(h.event, time);
+  if (h.event) app.changed();
+  if (state.pads[h.bank][h.i].hold) cutVoice(h.voice, engine.ctx.currentTime, 0.008);
+  app.dirty = true;
+}
+
+const pads = $('#pads');
+pads.addEventListener('pointerdown', e => {
+  const el = e.target.closest('.pad');
+  if (!el || e.button > 0) return;
+  e.preventDefault();
+  padDown(e.pointerId, +el.dataset.pad, engine.timeOf(e));
+});
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => padUp(e.pointerId, engine.timeOf(e)));
+// Only VoiceOver and keyboards click without a pointer.
+pads.addEventListener('click', e => {
+  const el = e.target.closest('.pad');
+  if (el && e.detail === 0 && e.pointerType !== 'touch' && e.pointerType !== 'mouse') { padDown('click', +el.dataset.pad, engine.now()); setTimeout(() => padUp('click', engine.now()), 150); }
+});
+
+// Keys for trying it on a computer
+const KEYS = '1234qwerasdfzxcv';
+addEventListener('keydown', e => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  const i = KEYS.indexOf(e.key.toLowerCase());
+  if (i >= 0 && e.key.length === 1) padDown('k' + i, i, engine.timeOf(e));
+  else if (e.key === ' ') { e.preventDefault(); app.playStop?.(); }
+});
+addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if (i >= 0) padUp('k' + i, engine.timeOf(e)); });
+
+// ---------- Keep iOS gestures off the instrument
+
+document.addEventListener('touchstart', e => { if (e.target.closest?.('#pads, #lcd, .fader')) e.preventDefault(); }, { passive: false });
+for (const t of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart', 'dragstart'])
+  document.addEventListener(t, e => e.preventDefault(), { passive: false });
+
+// ---------- Mode switch and pages
+
+export function showBank(b) {
+  state.bank = b;
+  if (b === 0 && app.page === 'sample') app.page = 'pad';
+  if (b === 1 && !app.sample) app.needSample?.();
+  app.changed();
+}
+app.page = 'pad';
+// pointerdown, so the switch happens on touch rather than on release
+$('#bank').addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) showBank(+b.dataset.bank); });
+$('#bank').addEventListener('click', e => { const b = e.target.closest('button'); if (b && +b.dataset.bank !== state.bank) showBank(+b.dataset.bank); });
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { app.page = b.dataset.page; app.changed(false); } });
+
+// ---------- Pad page
+
+const cur = () => state.pads[state.bank][state.sel[state.bank]];
+const padKey = k => k + state.bank + state.sel[state.bank];
+const signed = v => (v > 0 ? '+' : '') + v;
+const drawVol = slider($('#vol'), { label: 'Volume', min: 0, max: 150, get: () => cur().vol, set: v => app.edit(padKey('vol'), () => { cur().vol = v; }), text: v => v + '%' });
+const drawPitch = slider($('#pitch'), { label: 'Pitch in semitones', min: -24, max: 24, travel: 260, get: () => cur().pitch, set: v => app.edit(padKey('pitch'), () => { cur().pitch = v; }), text: v => signed(v) + ' st' });
+$('#rev').addEventListener('click', () => app.edit(null, () => { cur().rev = !cur().rev; }));
+$('#hold').addEventListener('click', () => app.edit(null, () => { cur().hold = !cur().hold; }));
+
+app.listeners.push(() => {
+  app.reversed.prepare(app);
+  const b = state.bank;
+  $('#app').dataset.bank = b;
+  for (const x of document.querySelectorAll('#bank button')) x.setAttribute('aria-checked', +x.dataset.bank === b);
+  for (const x of document.querySelectorAll('#tabs button')) {
+    x.setAttribute('aria-selected', x.dataset.page === app.page);
+    if (x.dataset.page === 'sample') x.hidden = b === 0;
+  }
+  for (const x of document.querySelectorAll('.page')) x.hidden = x.dataset.page !== app.page;
+  padEls.forEach((el, i) => {
+    const p = state.pads[b][i], empty = b === 1 && (!app.sample || p.s === null);
+    const name = b === 0 ? KIT[i].name : empty ? '' : ((p.e - p.s) / 2 ** (p.pitch / 12)).toFixed(2) + ' s';
+    el.querySelector('.name').textContent = name;
+    el.classList.toggle('empty', empty); el.classList.toggle('sel', state.sel[b] === i);
+    el.setAttribute('aria-label', `Pad ${i + 1}${name ? ', ' + (b ? 'slice, ' : '') + name : ', empty'}`);
+  });
+  drawVol(); drawPitch();
+  toggle($('#rev'), cur().rev); $('#rev .val').textContent = cur().rev ? 'On' : 'Off';
+  toggle($('#hold'), cur().hold); $('#hold .val').textContent = cur().hold ? 'Hold' : 'One-shot';
+});
+
+// ---------- Screen
+
+const flashes = []; // { time, bank, pad } for hits played by the loop
+app.flashLater = f => flashes.push(f);
+
+function waveView() {
+  const { bank } = state, i = state.sel[bank];
+  if (bank === 0) return { buffer: engine.kit[i], line: kitLines[i], from: 0, to: engine.kit[i].duration, id: 'kit' + i };
+  if (!app.sample) return null;
+  const { buffer, line, id } = app.sample, [from, to] = app.view ? app.view() : [0, buffer.duration];
+  return { buffer, line, from, to, id };
+}
+
+function heads(now) {
+  const out = [], t = now - engine.latency();
+  for (const v of engine.graph.voices) {
+    if (v.bank !== state.bank || state.bank === 0 && v.pad !== state.sel[0] || t < v.when || t > v.end) continue;
+    const pos = (t - v.when) * v.rate;
+    out.push(v.rev ? v.at + v.len - pos : v.at + pos);
+  }
+  return out;
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const now = engine.now(), ms = performance.now(), tr = app.transport;
+  for (let i = flashes.length - 1; i >= 0; i--) if (flashes[i].time <= now - engine.latency()) {
+    const [f] = flashes.splice(i, 1);
+    if (f.bank === state.bank) flash(f.pad, ms + 90);
+  }
+  const down = new Set([...held.values()].filter(h => h.bank === state.bank).map(h => h.i));
+  lit.forEach((u, i) => { if (u && ms > u && !down.has(i)) { lit[i] = 0; padEls[i].classList.remove('lit'); } });
+  if (app.message && ms > app.messageUntil) { app.message = null; app.dirty = true; }
+  if (!app.dirty && !engine.graph.voices.length && !tr?.playing) return;
+  app.dirty = false;
+
+  const b = state.bank, i = state.sel[b], p = state.pads[b][i], len = state.bars * 4;
+  const beat = tr?.playing ? tr.heard() : null;
+  lcd.draw({
+    bank: b, sel: i, bpm: state.bpm,
+    title: b === 0 ? KIT[i].name : app.sample ? app.sample.name : 'No sample',
+    wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Load to pick a file'],
+    slices: b ? state.pads[1] : null, heads: heads(now),
+    zoom: b && app.sample ? state.zoom ? 'All' : 'Zoom' : null,
+    events: state.events, quant: state.quant, swing: state.swing, len, beat,
+    icon: tr?.recording ? 'rec' : tr?.playing ? 'play' : 'stop',
+    status: beat === null ? "1.1" : beat < 0 ? "IN " + (Math.floor(beat) + 5) : `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
+    foot: app.foot?.() ?? `Pad ${i + 1} V${p.vol} P${signed(p.pitch)}${p.rev ? ' Rev' : ''}${p.hold ? ' Hold' : ''}`,
+    message: app.message,
+  });
+}
+
+addEventListener('resize', () => { lcd.fit(); app.dirty = true; });
+app.changed(false);
+lcd.fit();
+requestAnimationFrame(frame);
+window.beatSketch = { app, engine, lcd }; // for the tests
