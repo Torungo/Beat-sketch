@@ -11,8 +11,8 @@ export const clock = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).
 const tr = app.transport = new Transport({
   state,
   now: () => engine.now(), latency: () => engine.latency(),
-  hit(e, when, seconds) {
-    const spec = app.spec(e.b, e.p);
+  hit(e, when, seconds, kit) { // the kit of the loop being scheduled, which may not be the one on the screen yet
+    const spec = app.spec(e.b, e.p, kit);
     if (!spec) return;
     engine.play({ ...spec, when, hold: state.pads[e.b][e.p].hold ? seconds : undefined });
     app.flashLater({ time: when, bank: e.b, pad: e.p });

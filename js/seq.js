@@ -33,7 +33,7 @@ export const mod = (a, n) => ((a % n) + n) % n;
 const LOOKAHEAD = 0.12; // seconds scheduled ahead of the playhead
 
 export class Transport {
-  // io: { now(), latency(), state, hit(event, time, seconds), click(time, accent), beforePass(), onLoop(index), onChange() }
+  // io: { now(), latency(), state, hit(event, time, seconds, kit), click(time, accent), beforePass(), onLoop(index), onChange() }
   // Playback is a row of segments, each one trip through a loop: { at: first beat, len, loop, pos: step in the song or null }.
   constructor(io) {
     this.io = io;
@@ -121,7 +121,7 @@ export class Transport {
       for (const e of st.loops[seg.loop].events) {
         if (e.live || e.t >= seg.len) continue;
         const b = seg.at + mod(place(e.t, st.quant[e.b], st.swing), seg.len);
-        if (b >= from - 1e-9 && b < upto - 1e-9 && b > (e.skip ?? -1) + 1e-4) due.push([b, e]);
+        if (b >= from - 1e-9 && b < upto - 1e-9 && b > (e.skip ?? -1) + 1e-4) due.push([b, e, st.loops[seg.loop].kit]);
       }
       for (let b = Math.ceil(from - 1e-9); b < upto - 1e-9; b++) if (b < 0 || st.metro) {
         const t = this.timeAt(b);
@@ -134,9 +134,9 @@ export class Transport {
       from = end;
     }
     due.sort((a, b) => a[0] - b[0]);
-    for (const [b, e] of due) {
+    for (const [b, e, kit] of due) {
       const t = this.timeAt(b);
-      if (t > now - 0.05) this.io.hit(e, t, e.d * 60 / this.bpm);
+      if (t > now - 0.05) this.io.hit(e, t, e.d * 60 / this.bpm, kit);
     }
   }
 

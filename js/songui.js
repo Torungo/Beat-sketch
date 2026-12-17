@@ -1,5 +1,6 @@
 // LOOPS mode: the pads hold 16 loops, and the screen shows the song made from them.
 import { app } from './app.js';
+import { KITS } from './kits.js';
 import { songSeconds } from './export.js';
 import { clock } from './loopui.js';
 import { $, toggle } from './ui.js';
@@ -28,14 +29,14 @@ app.loopPad = i => {
 
 function pick(i) {
   state.songOn = false;
-  // An unused loop takes the length of the one you came from
-  if (!used(i) && !state.song.includes(i)) state.loops[i].bars = state.bars;
+  // An unused loop takes the length and kit of the one you came from
+  if (!used(i) && !state.song.includes(i)) Object.assign(state.loops[i], { bars: state.bars, kit: state.kit });
   if (tr.playing) {
     tr.pick(i);
     app.say(tr.queue === i ? `Loop ${i + 1} is next` : `Loop ${i + 1}`);
   } else {
     state.cur = i;
-    app.say(used(i) ? `Loop ${i + 1}` : `Loop ${i + 1} is empty, ready to rec`);
+    app.say(used(i) ? `Loop ${i + 1}` : `Loop ${i + 1} is empty`);
   }
   app.changed();
 }
@@ -123,7 +124,7 @@ app.songView = () => {
 
 // Pad look in LOOPS mode
 app.loopLook = i => ({
-  name: used(i) ? state.loops[i].bars + (state.loops[i].bars > 1 ? ' bars' : ' bar') : '',
+  name: used(i) ? `${KITS[state.loops[i].kit].name}\n${state.loops[i].bars} bar${state.loops[i].bars > 1 ? 's' : ''}` : '',
   empty: !used(i), sel: state.cur === i, next: tr.playing && tr.queue === i,
 });
 

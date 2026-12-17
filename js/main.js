@@ -111,7 +111,7 @@ for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('c
     if (!await (engine.ready[k] = engine.load(k))) { app.say("Couldn't load that kit", 4000); return; }
   }
   app.edit(null, () => { state.kit = k; });
-  app.say(KITS[k].name + ' kit');
+  app.say(`Loop ${state.cur + 1}: ${KITS[k].name} kit`);
 });
 app.listeners.push(() => { for (const el of document.querySelectorAll('[data-kit]')) toggle(el, +el.dataset.kit === state.kit); });
 
@@ -205,7 +205,7 @@ function frame() {
     events: state.events, quant: state.quant, swing: state.swing, len, beat,
     icon: tr?.recording ? 'rec' : tr?.playing ? 'play' : 'stop',
     status: beat < 0 ? 'In ' + (Math.floor(beat) + 5) : `L${state.cur + 1} ` + `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
-    foot: info ? info.foot : app.foot?.() ?? `Pad ${i + 1} V${p.vol} P${signed(p.pitch)}${p.rev ? ' Rev' : ''}${p.hold ? ' Hold' : ''}${p.ft ? ' ' + 'LHM'[p.ft - 1] + 'P' : ''}`,
+    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? `Kit for loop ${state.cur + 1}` : null) ?? `Pad ${i + 1} V${p.vol} P${signed(p.pitch)}${p.rev ? ' Rev' : ''}${p.hold ? ' Hold' : ''}${p.ft ? ' ' + 'LHM'[p.ft - 1] + 'P' : ''}`,
     message: app.message,
   });
 }

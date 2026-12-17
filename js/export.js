@@ -6,11 +6,11 @@ import { encodeWav } from './wav.js';
 const SR = 44100;
 
 // Every hit of one trip through a loop, in seconds from its start.
-function hitsOf(app, { bars, events }) {
+function hitsOf(app, { bars, kit, events }) {
   const { state } = app, len = bars * 4, spb = 60 / state.bpm, hits = [];
   for (const e of events) {
     if (e.t >= len) continue;
-    const spec = app.spec(e.b, e.p);
+    const spec = app.spec(e.b, e.p, kit);
     if (!spec) continue;
     const hold = state.pads[e.b][e.p].hold ? e.d * spb : undefined;
     const at = mod(place(e.t, state.quant[e.b], state.swing), len) * spb;
