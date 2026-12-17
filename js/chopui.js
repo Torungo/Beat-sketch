@@ -45,12 +45,12 @@ async function load(file) {
     const sample = await makeSample(Date.now().toString(36), file.name.replace(/\.[^.]+$/, ''), await file.arrayBuffer());
     if (sample.buffer.duration < 0.05) throw new Error('empty');
     if (app.project.id !== into) { app.say('Load it again here'); busy = false; return; } // another project was opened meanwhile
-    app.remember();
+    app.remember('new sample');
     // Undo can bring back the sample before this one, but not older ones: full songs take a lot of memory.
     const last = app.history.findLastIndex(h => h.sample && h.sample !== app.sample);
     app.history.splice(0, last + 1);
     app.sample = sample;
-    slices().forEach(p => Object.assign(p, { vol: 100, pitch: 0, rev: false, hold: false, ft: 0, fc: 50, fr: 15 }));
+    slices().forEach(p => Object.assign(p, { vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ft: 0, fc: 50, fr: 15 }));
     equal(); state.sel[1] = 0; state.zoom = false;
     app.say('16 equal slices');
     app.changed();
@@ -65,7 +65,7 @@ function equal() { const d = app.sample.buffer.duration / 16; cut(Array.from({ l
 
 $('#equal').addEventListener('click', () => {
   if (!app.sample || busy) return;
-  finishTap(); app.edit(null, equal); app.say('16 equal slices');
+  finishTap(); app.edit(null, equal, 'equal chops'); app.say('16 equal slices');
 });
 $('#hits').addEventListener('click', async () => {
   if (!app.sample || busy) return;
@@ -74,7 +74,7 @@ $('#hits').addEventListener('click', async () => {
   busy = false;
   if (app.sample !== sample) return;
   if (hits.length < 2) { app.say('No clear hits. Try Equal.', 3500); return; }
-  app.edit(null, () => cut(hits.map((h, i) => [h, hits[i + 1] ?? sample.buffer.duration])));
+  app.edit(null, () => cut(hits.map((h, i) => [h, hits[i + 1] ?? sample.buffer.duration])), 'auto chops');
   state.sel[1] = 0; app.say(`Cut at ${hits.length} hits`); app.changed(false);
 });
 
@@ -94,7 +94,7 @@ $('#tap').addEventListener('click', () => {
   if (!app.sample || busy) return;
   if (tapping) { finishTap(); return; }
   app.stopAll?.();
-  const entry = app.remember();
+  const entry = app.remember('tapped chops');
   state.zoom = false;
   tapping = { voice: audition(0), count: 0, open: -1, entry };
   app.say('Tap any pad at each cut', 3000); app.changed(false);
@@ -149,7 +149,7 @@ app.view = () => {
 $('#zoom').addEventListener('click', () => { state.zoom = !state.zoom; app.changed(); });
 
 canvas.addEventListener('pointerdown', e => {
-  if (state.bank !== 1 || !app.sample || drag || app.page === 'filter' || app.loopsOn) return;
+  if (state.bank !== 1 || !app.sample || drag || ['filter', 'loop', 'steps'].includes(app.page) || app.loopsOn) return;
   const box = canvas.getBoundingClientRect(), w = app.lcd.wave, y = e.clientY - box.top;
   if (y < w.top - 10 || y > w.top + w.height + 8) return;
   canvas.setPointerCapture(e.pointerId);
@@ -158,11 +158,16 @@ canvas.addEventListener('pointerdown', e => {
   drag = { id: e.pointerId, view, perPx, t, edge, x: e.clientX, from: p[edge], pad: state.sel[1], moved: false };
 });
 canvas.addEventListener('pointermove', e => {
-  if (!drag || e.pointerId !== drag.id || tapping || !drag.edge) return;
+  if (!drag || e.pointerId !== drag.id || tapping) return;
   const dx = e.clientX - drag.x;
   if (!drag.moved) {
     if (Math.abs(dx) < 5) return;
-    drag.moved = true; drag.x += Math.sign(dx) * 5; app.remember();
+    drag.moved = app.dragging = true; drag.x += Math.sign(dx) * 5; app.remember(drag.edge ? 'chop edge' : 'new chop');
+    if (!drag.edge) { // an empty pad: the stroke itself becomes its chop
+      const p = slices()[drag.pad];
+      p.s = Math.max(0, Math.min(app.sample.buffer.duration - 0.02, drag.t)); p.e = p.s + 0.01;
+      if (dx > 0) { drag.edge = 'e'; drag.from = p.e; } else { p.e = p.s + 0.01; drag.edge = 's'; drag.from = p.s; }
+    }
   }
   const p = slices()[drag.pad], v = drag.from + (e.clientX - drag.x) * drag.perPx, d = app.sample.buffer.duration;
   if (drag.edge === 's') p.s = Math.max(0, Math.min(p.e - 0.01, v)); else p.e = Math.min(d, Math.max(p.s + 0.01, v));
@@ -171,8 +176,18 @@ canvas.addEventListener('pointermove', e => {
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, e => {
   if (!drag || e.pointerId !== drag.id) return;
-  const was = drag; drag = null; app.dirty = true;
-  if (was.moved || type === 'pointercancel') return;
+  const was = drag; drag = null; app.dragging = false; app.dirty = true;
+  if (was.moved) {
+    app.changed();
+    // Hear the edge you moved: from the new start, or just the last moment before the new end.
+    const spec = app.spec(1, was.pad);
+    if (spec && type === 'pointerup' && !app.transport?.playing) {
+      const skip = was.edge === 'e' && !spec.rev ? Math.max(0, spec.len - 0.5 * spec.rate) : 0;
+      engine.play({ ...spec, offset: spec.offset + skip, at: spec.at + skip, len: spec.len - skip, when: 0 });
+    }
+    return;
+  }
+  if (type === 'pointercancel') return;
   if (tapping) { seek(was.t); return; }
   // A tap picks the slice under the finger, and plays it when the loop is stopped.
   let pick = -1;
@@ -186,7 +201,7 @@ app.listeners.push(() => {
   for (const id of ['equal', 'hits', 'tap']) $('#' + id).disabled = !app.sample;
   toggle($('#tap'), !!tapping);
   $('#tap .val').textContent = tapping ? 'Done' : 'Tap';
-  $('#zoom').hidden = !(state.bank === 1 && app.sample) || app.page === 'filter' || !!app.loopsOn;
+  $('#zoom').hidden = !(state.bank === 1 && app.sample) || ['filter', 'loop', 'steps'].includes(app.page) || !!app.loopsOn;
   $('#zoom').setAttribute('aria-label', state.zoom ? 'Show the whole sample' : 'Zoom to the selected slice');
   app.foot = state.bank === 1 && tapping ? () => `Tap pads ${tapping.count}/16` : null;
 });

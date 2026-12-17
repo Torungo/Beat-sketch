@@ -10,9 +10,9 @@ const target = () => track ? state.track : state.pads[state.bank][state.sel[stat
 const key = k => k + (track ? 'track' : state.bank + '.' + state.sel[state.bank]);
 
 $('#scope').addEventListener('click', () => { track = !track; app.changed(false); });
-$('#ftype').addEventListener('click', () => app.edit(key('ft'), () => { const t = target(); t.ft = (t.ft + 1) % 4; }));
-const drawCut = slider($('#fcut'), { label: 'Cutoff', min: 0, max: 100, travel: 220, get: () => target().fc, set: v => app.edit(key('fc'), () => { target().fc = v; }), text: hzText });
-const drawRes = slider($('#fres'), { label: 'Resonance', min: 0, max: 100, travel: 220, get: () => target().fr, set: v => app.edit(key('fr'), () => { target().fr = v; }), text: v => v + '%' });
+$('#ftype').addEventListener('click', () => app.edit(key('ft'), () => { const t = target(); t.ft = (t.ft + 1) % 4; }, 'filter type'));
+const drawCut = slider($('#fcut'), { label: 'Cutoff', min: 0, max: 100, travel: 220, reset: 50, get: () => target().fc, set: v => app.edit(key('fc'), () => { target().fc = v; }, 'cutoff'), text: hzText });
+const drawRes = slider($('#fres'), { label: 'Resonance', min: 0, max: 100, travel: 220, reset: 15, get: () => target().fr, set: v => app.edit(key('fr'), () => { target().fr = v; }, 'resonance'), text: v => v + '%' });
 
 // Slide on the screen: sideways is cutoff, up is resonance.
 let finger = null;
@@ -20,7 +20,7 @@ const sweep = e => {
   const box = canvas.getBoundingClientRect(), w = app.lcd.wave, t = target();
   if (!finger.moved) {
     if (Math.hypot(e.clientX - finger.x, e.clientY - finger.y) < 5) return;
-    finger.moved = true; app.remember();
+    finger.moved = true; app.remember('filter sweep');
     if (!t.ft) t.ft = 1;
   }
   const clamp = v => Math.round(Math.max(0, Math.min(1, v)) * 100);

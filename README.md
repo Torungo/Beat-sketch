@@ -13,15 +13,25 @@ A pocket drum machine and sample chopper for iPhone. Plain HTML, CSS and JavaScr
 - **Waveform**: drag near the start or end of the selected slice to move it. Tap a slice to select it. Zoom is at the top right of the screen.
 - A chop stops when another chop starts, unless they are pressed together. Drums never cut chops.
 - **Filter** adds a low, high or mid pass to the selected pad, or to the whole track. Both can be on at once. Slide a finger on the screen to sweep: sideways is cutoff, up is resonance.
-- **Loop** sets length, quantize, swing and overdub. Quantize is separate for drums and chops and never alters what you played, so it can be changed or turned off later. Swing moves quantized hits.
-- **Overdub: Layer** keeps adding. **Replace** records one pass and replaces only the bank you play.
+- **Timing** sets length, quantize, swing and overdub. Quantize is separate for drums and chops and never alters what you played, so it can be changed or turned off later. Swing moves quantized hits.
+- **Recording: Layer** keeps adding. **Replace** records one pass and replaces only the bank you play.
 - **Record** counts in one bar. Press it while the loop plays to punch in straight away.
-- **Undo** while recording takes back the latest trip around the loop.
 - Drag the BPM to change it, or tap it in time.
 - **File > Projects** lists every beat. Each project saves itself as you work; Duplicate one before trying something risky. **Back up all** makes one file with every project and sample, and **Restore** brings it back without overwriting anything.
 - **File > Export** makes a 24-bit WAV of the current loop that repeats without a gap. **LOOPS > Song > Export** renders the whole song.
 
 Deleting the app from the Home Screen deletes its projects. Back up first.
+
+## Handy to know
+
+- **Steps**: open Timing and tap the screen. The 16 pads become the 16 steps of one bar for the selected sound. Tap to add or take out single hits. Tap the screen to change bar.
+- **Undo** takes back one hit at a time while recording, and one trip or change at a time otherwise. Hold it to redo.
+- **Repeat** (Pad > Playback): hold the pad and it plays on every quantize step, and records that way.
+- Tap **Volume** to mute a pad in the loop and in exports. It still sounds under your finger.
+- Double-tap Volume, Pitch, Swing, Cutoff or Resonance to reset it.
+- On an empty chop pad, slide on the waveform to cut a chop.
+- The click only plays while recording, or over an empty loop.
+- Export can also split drums and chops into two files that line up.
 
 ## Changing the code
 

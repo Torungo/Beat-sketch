@@ -33,7 +33,7 @@ export const mod = (a, n) => ((a % n) + n) % n;
 const LOOKAHEAD = 0.12; // seconds scheduled ahead of the playhead
 
 export class Transport {
-  // io: { now(), latency(), state, hit(event, time, seconds, kit), click(time, accent), beforePass(), onLoop(index), onChange() }
+  // io: { now(), latency(), state, hit(event, time, seconds, kit), click(time, accent), beforePass() -> undo entry, onLoop(index), onChange() }
   // Playback is a row of segments, each one trip through a loop: { at: first beat, len, loop, pos: step in the song or null }.
   constructor(io) {
     this.io = io;
@@ -41,6 +41,7 @@ export class Transport {
     this.bpm = 90; this.anchorT = 0; this.anchorB = 0; this.sched = 0;
     this.segs = []; this.queue = null; this.queuePos = null;
     this.recFrom = 0; this.recLen = 0; this.pass = null; this.cleared = new Set();
+    this.take = []; this.entry = null; // hits of this recording, for undoing them one by one
   }
   beatAt(t) { return this.anchorB + (t - this.anchorT) * this.bpm / 60; }
   timeAt(b) { return this.anchorT + (b - this.anchorB) * 60 / this.bpm; }
@@ -79,7 +80,7 @@ export class Transport {
   }
   arm(fromBeat) {
     this.recording = true; this.recFrom = fromBeat; this.recLen = this.segAt(fromBeat).len;
-    this.pass = null; this.cleared.clear();
+    this.pass = null; this.cleared.clear(); this.take = [];
   }
   toggleRecord() {
     if (!this.playing) this.start(true);
@@ -124,7 +125,7 @@ export class Transport {
         const b = seg.at + mod(place(e.t, st.quant[e.b], st.swing), seg.len);
         if (b >= from - 1e-9 && b < upto - 1e-9 && b > (e.skip ?? -1) + 1e-4) due.push([b, e, st.loops[seg.loop].kit]);
       }
-      for (let b = Math.ceil(from - 1e-9); b < upto - 1e-9; b++) if (b < 0 || st.metro) {
+      for (let b = Math.ceil(from - 1e-9); b < upto - 1e-9; b++) if (b < 0 || st.metro && (this.recording || !st.loops[seg.loop].events.length)) {
         const t = this.timeAt(b);
         if (t > now - 0.05) this.io.click(t, mod(b - seg.at + 1e-6, 4) < 1e-3);
       }
@@ -142,7 +143,8 @@ export class Transport {
   }
 
   // Adds a hit to whichever loop is being heard. Returns the new event while recording, or null.
-  record(bank, pad, time) {
+  // Hits with the same group undo together.
+  record(bank, pad, time, group = {}) {
     if (!this.playing || !this.recording) return null;
     const st = this.io.state;
     let abs = this.beatAt(time - this.io.latency());
@@ -150,7 +152,7 @@ export class Transport {
     abs = Math.max(abs, this.recFrom);
     let seg = this.segAt(abs), index = seg.loop, t = mod(abs - seg.at, seg.len), at = place(t, st.quant[bank], st.swing);
     const pass = st.overdub ? seg : 'take'; // Undo takes back one trip, or the whole take when replacing
-    if (pass !== this.pass) { this.io.beforePass(); this.pass = pass; }
+    if (pass !== this.pass) { this.entry = this.io.beforePass(); this.pass = pass; }
     const skip = abs - t + at;
     // Just early for the next loop's downbeat: it belongs to that loop, not to the start of this one.
     if (at >= seg.len - 1e-6) {
@@ -164,10 +166,27 @@ export class Transport {
     }
     const same = e => e.b === bank && e.p === pad &&
       Math.abs(mod(place(e.t, st.quant[bank], st.swing), seg.len) - mod(at, seg.len)) < 1e-3;
+    const gone = loop.events.filter(same);
     loop.events = loop.events.filter(e => !same(e));
     const e = { b: bank, p: pad, t, d: 0.25, live: true, skip, abs, max: seg.len };
     loop.events.push(e);
+    this.take.push({ loop: index, b: bank, p: pad, t, gone, group, entry: this.entry });
     return e;
+  }
+  // Takes out the last hit of the running recording. Returns it, or null when an ordinary undo should run instead:
+  // nothing recorded since the last change, or it is the first hit of a trip, which the whole-trip undo handles.
+  undoHit(latest) {
+    const last = this.take.at(-1);
+    if (!this.recording || !last || last.entry !== latest) return null;
+    const { group } = last, whole = this.take.every(h => h.entry !== latest || h.group === group);
+    const out = this.take.filter(h => h.group === group && h.entry === latest);
+    this.take = this.take.filter(h => !out.includes(h));
+    if (whole) return null;
+    for (const h of out) {
+      const loop = this.io.state.loops[h.loop];
+      loop.events = [...loop.events.filter(e => !(e.b === h.b && e.p === h.p && Math.abs(e.t - h.t) < 1e-9)), ...h.gone];
+    }
+    return last;
   }
   release(e, time) {
     if (!e || !e.live) return;

@@ -1,9 +1,9 @@
 // Small control helpers shared by the panels.
 export const $ = s => document.querySelector(s);
 
-// A cell you drag sideways to change a value. Also works with arrow keys and VoiceOver.
-export function slider(el, { get, set, min, max, step = 1, travel = 200, label, text, tap }) {
-  let drag = null;
+// A cell you drag sideways to change a value. Two quick taps put back `reset`, if given. Also works with arrow keys and VoiceOver.
+export function slider(el, { get, set, min, max, step = 1, travel = 200, label, text, tap, reset }) {
+  let drag = null, lastTap = -1e9;
   el.setAttribute('role', 'slider'); el.setAttribute('aria-label', label);
   el.setAttribute('aria-valuemin', min); el.setAttribute('aria-valuemax', max);
   const clamp = v => Math.max(min, Math.min(max, Math.round(v / step) * step));
@@ -22,7 +22,9 @@ export function slider(el, { get, set, min, max, step = 1, travel = 200, label, 
   const end = e => {
     if (!drag || e.pointerId !== drag.id) return;
     const was = drag; drag = null; el.classList.remove('dragging');
-    if (!was.moved && e.type === 'pointerup' && tap) tap(e);
+    if (was.moved || e.type !== 'pointerup') return;
+    tap?.(e);
+    if (reset !== undefined && e.timeStamp - lastTap < 350) { lastTap = -1e9; put(reset); } else lastTap = e.timeStamp;
   };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   el.addEventListener('keydown', e => {

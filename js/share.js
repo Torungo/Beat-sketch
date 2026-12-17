@@ -1,23 +1,36 @@
-// The "Save or share" sheet. iOS only opens its share menu straight from a tap, so the file is made first.
+// The "Save or share" sheet. iOS only opens its share menu straight from a tap, so the files are made first.
 import { $ } from './ui.js';
 
-let file = null, sharing = false;
-export function share(f, info) {
-  file = f;
-  $('#sheet .file').textContent = f.name; $('#sheet .info').textContent = info;
-  $('#sheet').hidden = false; $('#save').focus({ preventScroll: true });
+const sheet = $('#sheet');
+let files = [], sharing = false, done = null, other = null;
+
+// alt: { label, run } adds a second choice. saved: called once the files have gone somewhere.
+export function share(f, info, alt = null, saved = null) {
+  files = f; done = saved; other = alt;
+  $('#sheet .file').textContent = f.map(x => x.name).join('\n'); $('#sheet .info').textContent = info;
+  $('#split').hidden = !alt; $('#split').disabled = false; $('#split').textContent = alt?.label ?? '';
+  sheet.hidden = false; $('#app').inert = true; $('#save').focus({ preventScroll: true });
 }
+function close() { sheet.hidden = true; $('#app').inert = false; }
+
 $('#save').addEventListener('click', async () => {
   if (sharing) return;
-  if (navigator.canShare?.({ files: [file] })) {
+  if (navigator.canShare?.({ files })) {
     sharing = true;
-    try { await navigator.share({ files: [file] }); $('#sheet').hidden = true; return; }
+    try { await navigator.share({ files }); done?.(); close(); return; }
     catch (e) { if (e.name === 'AbortError') return; }
     finally { sharing = false; }
   }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  $('#sheet').hidden = true;
+  for (const f of files) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  done?.(); close();
 });
-$('#close').addEventListener('click', () => { $('#sheet').hidden = true; });
+$('#split').addEventListener('click', async () => {
+  $('#split').disabled = true; $('#split').textContent = 'Rendering...';
+  try { await other.run(); } catch { $('#split').textContent = "That didn't work"; }
+});
+$('#close').addEventListener('click', close);
+sheet.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });

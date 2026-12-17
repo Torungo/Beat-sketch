@@ -2,7 +2,7 @@
 import { KITS } from './kits.js';
 
 const filter = () => ({ ft: 0, fc: 50, fr: 15 }); // see filter.js
-const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false, ...filter() });
+const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ...filter() });
 export const LOOPS = 16;
 // Every loop has its own length, hits and drum kit. Pad settings, samples, tempo, quantize and swing are shared.
 export const fresh = () => ({
@@ -37,39 +37,59 @@ export const app = {
   state: current(fresh()),
   sample: null, // { id, name, bytes, buffer, line }
   engine: null, transport: null,
-  history: [], lastKey: null, lastAt: 0,
+  history: [], future: [], lastKey: null, lastAt: 0,
   message: null, messageUntil: 0, dirty: true,
   listeners: [],
 
   plain() { // the state without per-pass playback marks
     return { ...this.state, loops: this.state.loops.map(l => ({ bars: l.bars, kit: l.kit, events: l.events.map(({ b, p, t, d }) => ({ b, p, t, d })) })) };
   },
-  remember() {
+  snapshot(label) {
     const s = this.plain();
-    this.history.push({ json: JSON.stringify(Object.fromEntries(UNDOABLE.map(k => [k, s[k]]))), sample: this.sample });
+    return { json: JSON.stringify(Object.fromEntries(UNDOABLE.map(k => [k, s[k]]))), sample: this.sample, label };
+  },
+  // Call before a change. The label is what Undo will say it took back.
+  remember(label = 'last change') {
+    this.history.push(this.snapshot(label));
+    this.future.length = 0;
     if (this.history.length > 100) this.history.shift();
     this.lastKey = null;
     if (this.transport) this.transport.pass = null; // hits played after this are a new undo step
     return this.history.at(-1);
   },
   // Edits with the same key in quick succession undo as one step.
-  edit(key, fn) {
+  edit(key, fn, label) {
     const now = performance.now();
-    if (key === null || key !== this.lastKey || now - this.lastAt > 1200) this.remember();
+    if (key === null || key !== this.lastKey || now - this.lastAt > 1200) this.remember(label);
     this.lastKey = key; this.lastAt = now;
     fn(this.state);
     this.changed();
   },
   undo() {
+    // While recording, Undo takes back one hit at a time.
+    const hit = this.transport?.undoHit(this.history.at(-1));
+    if (hit) { this.say(`Took out ${this.padName(hit.b, hit.p)}`); this.changed(); return; }
     const h = this.history.pop();
     if (!h) { this.say('Nothing to undo'); return; }
+    this.future.push(this.snapshot(h.label));
+    this.put(h);
+    this.say(this.taught ? `Undid: ${h.label}` : 'Undone. Hold to redo.', 2600);
+    this.taught = true;
+  },
+  redo() {
+    const h = this.future.pop();
+    if (!h) { this.say('Nothing to redo'); return; }
+    this.history.push(this.snapshot(h.label));
+    this.put(h);
+    this.say(`Redid: ${h.label}`);
+  },
+  put(h) {
     const hadSong = this.state.song.length > 0;
     Object.assign(this.state, JSON.parse(h.json));
     this.sample = h.sample; this.lastKey = null;
     this.transport?.setBpm(this.state.bpm);
     if (!this.state.song.length) this.state.songOn = false; else if (!hadSong) this.state.songOn = true;
     if (this.transport) { this.transport.pass = null; this.transport.cleared.clear(); }
-    this.say('Undone');
     this.changed();
   },
   changed(save = true) { this.dirty = true; for (const f of this.listeners) f(save); },
@@ -105,6 +125,7 @@ export const app = {
       return out;
     },
     prepare(app) {
+      if (app.dragging) return; // once, when the finger lifts
       for (const b of [0, 1]) app.state.pads[b].forEach((p, i) => {
         for (const k of b ? [0] : KITS.keys()) {
           if (!p.rev) this.map.delete(b ? 'c' + i : 'd' + k + '.' + i);

@@ -50,10 +50,15 @@ async function draw() {
     return row;
   }));
 }
-const DEFAULT = 'Every project saves itself as you play.';
+const LAST = 'beat-sketch-backup';
+function about() {
+  let t = 0;
+  try { t = +localStorage.getItem(LAST); } catch {}
+  return 'Every project saves itself as you play. ' + (t ? `Last backup: ${new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' })}.` : 'No backup yet: if you delete the app, they go with it.');
+}
 function close() { sheet.hidden = true; $('#app').inert = false; open = sure = null; document.activeElement?.blur(); app.changed(false); }
 
-$('#library').addEventListener('click', () => { note.textContent = DEFAULT; sheet.hidden = false; $('#app').inert = true; $('#pclose').focus({ preventScroll: true }); job(draw, "Couldn't read your projects."); });
+$('#library').addEventListener('click', () => { note.textContent = about(); sheet.hidden = false; $('#app').inert = true; $('#pclose').focus({ preventScroll: true }); job(draw, "Couldn't read your projects."); });
 $('#pclose').addEventListener('click', close);
 sheet.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
@@ -61,7 +66,7 @@ $('#pnew').addEventListener('click', () => job(async () => { await newProject();
 $('#pbackup').addEventListener('click', () => job(async () => {
   const { file, count } = await backup();
   close();
-  share(file, `${count} project${count === 1 ? '' : 's'}, ${(file.size / 1e6).toFixed(1)} MB. Save it to Files to keep it safe.`);
+  share([file], `${count} project${count === 1 ? '' : 's'}, ${(file.size / 1e6).toFixed(1)} MB. Save it to Files to keep it safe.`, null, () => { try { localStorage.setItem(LAST, Date.now()); } catch {} });
 }, "Couldn't make the backup."));
 $('#prestore').addEventListener('click', () => $('#bfile').click());
 $('#bfile').addEventListener('change', e => {

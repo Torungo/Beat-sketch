@@ -51,6 +51,13 @@ export class Lcd {
   // Waveform area in page points, for touch.
   get wave() { return { top: HEAD * DOT, height: (this.h - HEAD - STRIP - FOOT - 2) * DOT, width: this.w * DOT }; }
 
+  // Bar under a touch on the step grid, or null
+  rowAt(y) {
+    if (!this.grid) return null;
+    const { y0, rh, bars } = this.grid, b = Math.floor((y / DOT - y0) / rh);
+    return b >= 0 && b < bars ? b : null;
+  }
+
   // Song step under a touch, or null
   stepAt(x, y) {
     if (!this.steps) return null;
@@ -75,7 +82,22 @@ export class Lcd {
 
     // Waveform
     const top = HEAD, H = h - HEAD - STRIP - FOOT - 2, half = (H - 1) / 2, midY = top + Math.floor(half);
-    if (m.song && m.song.steps.length) {
+    this.grid = null;
+    if (m.grid) {
+      // One row per bar, 16 steps across, a little gap between beats
+      const { bars, cells, bar } = m.grid, cw = Math.floor((w - 6) / 16), rh = Math.min(22, Math.floor(H / bars)), y0 = top + Math.floor((H - rh * bars) / 2);
+      const left = Math.floor((w - cw * 16 - 5) / 2), X = i => left + i * cw + (i >> 2) * 2;
+      this.grid = { y0, rh, bars };
+      for (let b = 0; b < bars; b++) for (let i = 0; i < 16; i++) {
+        const x = X(i), y = y0 + b * rh, on = cells.has(b * 16 + i), c = bar === null || bar === b ? on ? INK : MID : on ? MID : DIM;
+        r(c, x, y, cw - 1, rh - 1);
+        if (!on) r(BG, x + 1, y + 1, cw - 3, rh - 3);
+      }
+      if (m.beat !== null && m.beat >= 0 && m.beat < bars * 4) {
+        const s = Math.floor(m.beat * 4), x = X(s % 16), y = y0 + (s >> 4) * rh;
+        if (cells.has(s)) r(BG, x + 2, y + 2, cw - 5, rh - 5); else r(INK, x + 2, y + 2, cw - 5, rh - 5);
+      }
+    } else if (m.song && m.song.steps.length) {
       // The song, one numbered box per step, scrolled so the step that matters is in view
       const { steps, cursor, at, part } = m.song, per = Math.floor((w + 2) / BOX.w), rows = Math.max(1, Math.floor((H + 2) / BOX.h));
       const focus = Math.floor((at ?? cursor ?? steps.length - 1) / per), all = Math.ceil(steps.length / per);

@@ -45,8 +45,13 @@ function copyTo(i) {
   copying = false;
   const from = state.cur;
   if (i === from) { app.say('Copy cancelled'); app.changed(false); return; }
-  app.edit(null, () => { state.loops[i] = JSON.parse(JSON.stringify(app.plain().loops[from])); });
-  app.say(`Loop ${from + 1} copied to ${i + 1}`);
+  const over = used(i);
+  app.edit(null, () => { state.loops[i] = JSON.parse(JSON.stringify(app.plain().loops[from])); }, 'copy to loop ' + (i + 1));
+  // Go to the copy: that is the one you are about to change.
+  state.songOn = false;
+  if (tr.playing) tr.pick(i); else state.cur = i;
+  app.changed();
+  app.say(over ? `Loop ${i + 1} replaced by a copy` : `Loop ${i + 1} is a copy of ${from + 1}`, 3000);
 }
 $('#lcopy').addEventListener('click', () => {
   if (!copying && !used(state.cur)) { app.say(`Loop ${state.cur + 1} is empty`); return; }
@@ -59,9 +64,9 @@ function addStep(i) {
   if (state.song.length >= 99) { app.say('99 steps is the most'); return; }
   const at = app.songCursor === null ? state.song.length : app.songCursor + 1;
   app.edit(null, () => {
-    state.song = state.song.toSpliced(at, 0, i);
+    state.song = [...state.song.slice(0, at), i, ...state.song.slice(at)];
     state.songOn = true;
-  });
+  }, 'song step added');
   const seg = tr.segs.at(-1);
   if (tr.playing && seg?.pos !== null && at <= seg.pos) seg.pos++;
   if (app.songCursor !== null) app.songCursor = at;
@@ -78,9 +83,9 @@ $('#sdel').addEventListener('click', () => {
   if (!state.song.length) { app.say('The song is empty'); return; }
   const at = app.songCursor ?? state.song.length - 1;
   app.edit(null, () => {
-    state.song = state.song.toSpliced(at, 1);
+    state.song = state.song.filter((_, k) => k !== at);
     if (!state.song.length) state.songOn = false;
-  });
+  }, 'song step removed');
   const seg = tr.segs.at(-1);
   if (tr.playing && seg?.pos !== null && at <= seg.pos) seg.pos--;
   if (app.songCursor !== null) app.songCursor = state.song.length ? Math.max(0, at - 1) : null;
@@ -88,7 +93,7 @@ $('#sdel').addEventListener('click', () => {
 });
 $('#sclear').addEventListener('click', () => {
   if (!state.song.length) { app.say('The song is empty'); return; }
-  app.edit(null, () => { state.song = []; state.songOn = false; });
+  app.edit(null, () => { state.song = []; state.songOn = false; }, 'song cleared');
   app.songCursor = null;
   app.say('Song cleared. Loops are kept.', 3000); app.changed(false);
 });
@@ -134,6 +139,6 @@ app.listeners.push(() => {
   toggle($('#lcopy'), copying); $('#lcopy .val').textContent = copying ? 'Cancel' : 'Copy';
   $('#lclear .lab').textContent = 'Loop ' + (state.cur + 1);
   $('#ladd .lab').textContent = 'Loop ' + (state.cur + 1);
-  toggle($('#splay'), state.songOn); $('#splay .val').textContent = state.songOn ? 'Song' : 'Loop';
+  toggle($('#splay'), state.songOn); $('#splay .val').textContent = state.songOn ? 'Song' : 'One loop';
   $('#sdel .lab').textContent = app.songCursor === null ? 'Last step' : 'Step ' + (app.songCursor + 1);
 });

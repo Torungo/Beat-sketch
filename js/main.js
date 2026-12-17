@@ -4,7 +4,7 @@ import { KITS } from './kits.js';
 import { Engine, cutVoice } from './engine.js';
 import { Lcd } from './lcd.js';
 import { $, slider, toggle } from './ui.js';
-import { mod } from './seq.js';
+import { GRIDS, mod, place } from './seq.js';
 
 const { state } = app;
 app.engine = new Engine(s => {
@@ -27,6 +27,7 @@ const padEls = Array.from({ length: 16 }, (_, i) => {
   $('#pads').append(b);
   return b;
 });
+const steps = () => app.stepsOn?.();
 const held = new Map(); // pointer id or key -> what it is holding down
 const lit = padEls.map(() => 0);
 
@@ -34,13 +35,14 @@ function flash(i, until) { lit[i] = Math.max(lit[i], until); padEls[i].classList
 
 function padDown(id, i, time) {
   if (app.loopsOn) { flash(i, performance.now() + 110); app.loopPad(i); return; }
+  if (steps()) { app.stepPad(i); return; }
   const bank = state.bank;
   if (bank === 1 && app.chopTap?.(time)) { flash(i, performance.now() + 120); return; }
   const spec = app.spec(bank, i);
-  if (!spec) { state.sel[bank] = i; app.changed(false); app.say(app.sample ? `Pad ${i + 1} is empty` : 'Load a sample first'); return; }
+  if (!spec) { state.sel[bank] = i; app.changed(false); app.say(app.sample ? 'Empty: slide on the screen' : 'Load a sample first', 3000); return; }
   const voice = engine.play({ ...spec, when: 0 }); // sound first, screen after
-  const event = app.transport?.record(bank, i, time) ?? null;
-  held.set(id, { bank, i, voice, event });
+  const group = {}, event = app.transport?.record(bank, i, time, group) ?? null;
+  held.set(id, { bank, i, voice, event, roll: state.pads[bank][i].rep ? roll(bank, i, time, voice, group) : null });
   flash(i, performance.now() + 110);
   if (state.sel[bank] !== i) { state.sel[bank] = i; app.changed(false); }
 }
@@ -49,9 +51,44 @@ function padUp(id, time) {
   if (!h) return;
   held.delete(id);
   app.transport?.release(h.event, time);
+  if (h.roll) { stopRoll(h.roll); app.changed(); }
   if (h.event) app.changed();
   if (state.pads[h.bank][h.i].hold) cutVoice(h.voice, engine.ctx.currentTime, 0.008);
   app.dirty = true;
+}
+
+// ---------- Repeat: holding the pad plays it on every step of the quantize grid, and records those hits
+
+const rolls = new Set();
+function roll(bank, pad, time, voice, group) {
+  const tr = app.transport, g = GRIDS[state.quant[bank]].g || 1 / 4, live = tr.playing;
+  const r = { bank, pad, group, live, g, voice, next: live ? Math.floor(tr.beatAt(time - engine.latency()) / g + 0.5) + 1 : 1, from: time };
+  rolls.add(r);
+  return r;
+}
+function stepRolls() {
+  const tr = app.transport, now = engine.now();
+  for (const r of rolls) {
+    if (r.live !== tr.playing) { rolls.delete(r); continue; }
+    for (;;) {
+      const raw = r.next * r.g; let t;
+      if (r.live) { const base = Math.floor(raw / 4 + 1e-9) * 4; t = tr.timeAt(base + place(raw - base, GRIDS[state.quant[r.bank]].g ? state.quant[r.bank] : 3, state.swing)); }
+      else t = r.from + raw * 60 / state.bpm;
+      if (t > now + 0.05) break;
+      r.next++;
+      if (t < now - 0.03) continue;
+      const spec = app.spec(r.bank, r.pad);
+      if (!spec) break;
+      r.voice = engine.play({ ...spec, when: t });
+      if (r.live) { const e = tr.record(r.bank, r.pad, tr.timeAt(raw) + engine.latency(), r.group); if (e) { e.live = false; e.d = r.g * 0.9; } }
+      app.flashLater({ time: t, bank: r.bank, pad: r.pad });
+    }
+  }
+}
+setInterval(stepRolls, 15);
+function stopRoll(r) {
+  rolls.delete(r);
+  if (r.bank === 1 || r.voice.when > engine.ctx.currentTime) cutVoice(r.voice, engine.ctx.currentTime, 0.008);
 }
 
 const pads = $('#pads');
@@ -103,6 +140,7 @@ app.page = 'pad';
 // pointerdown, so the switch happens on touch rather than on release
 $('#bank').addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) showBank(+b.dataset.bank); });
 $('#bank').addEventListener('click', e => { const b = e.target.closest('button'); if (b && +b.dataset.bank !== shown()) showBank(+b.dataset.bank); });
+app.tabOf = p => p === 'steps' ? 'loop' : p;
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { app.page = b.dataset.page; app.changed(false); } });
 
 // ---------- Kit page
@@ -114,7 +152,7 @@ for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('c
     if (!await (engine.ready[k] = engine.load(k))) { app.say("Couldn't load that kit", 4000); return; }
   }
   if (k === state.kit) { app.changed(false); return; }
-  app.edit(null, () => { state.kit = k; });
+  app.edit(null, () => { state.kit = k; }, 'kit change');
   app.say(`Loop ${state.cur + 1}: ${KITS[k].name} kit`);
 });
 app.listeners.push(() => { for (const el of document.querySelectorAll('[data-kit]')) toggle(el, +el.dataset.kit === state.kit); });
@@ -124,10 +162,21 @@ app.listeners.push(() => { for (const el of document.querySelectorAll('[data-kit
 const cur = () => state.pads[state.bank][state.sel[state.bank]];
 const padKey = k => k + state.bank + state.sel[state.bank];
 const signed = v => (v > 0 ? '+' : '') + v;
-const drawVol = slider($('#vol'), { label: 'Volume', min: 0, max: 150, get: () => cur().vol, set: v => app.edit(padKey('vol'), () => { cur().vol = v; }), text: v => v + '%' });
-const drawPitch = slider($('#pitch'), { label: 'Pitch in semitones', min: -24, max: 24, travel: 260, get: () => cur().pitch, set: v => app.edit(padKey('pitch'), () => { cur().pitch = v; }), text: v => signed(v) + ' st' });
-$('#rev').addEventListener('click', () => app.edit(null, () => { cur().rev = !cur().rev; }));
-$('#hold').addEventListener('click', () => app.edit(null, () => { cur().hold = !cur().hold; }));
+const drawVol = slider($('#vol'), {
+  label: 'Volume, tap to mute', min: 0, max: 150, reset: 100, get: () => cur().vol, text: v => cur().mute ? 'Muted' : v + '%',
+  set: v => app.edit(padKey('vol'), () => { cur().vol = v; }, 'volume'),
+  tap() { // mutes the pad in loops and exports; under your finger it still sounds
+    app.edit(padKey('vol'), () => { cur().mute = !cur().mute; }, 'mute');
+    app.say(`${app.padName(state.bank, state.sel[state.bank])} ${cur().mute ? 'muted in the loop' : 'back in the loop'}`);
+  },
+});
+const drawPitch = slider($('#pitch'), { label: 'Pitch in semitones', min: -24, max: 24, travel: 260, reset: 0, get: () => cur().pitch, set: v => app.edit(padKey('pitch'), () => { cur().pitch = v; }, 'pitch'), text: v => signed(v) + ' st' });
+$('#rev').addEventListener('click', () => app.edit(null, () => { cur().rev = !cur().rev; }, 'reverse'));
+$('#hold').addEventListener('click', () => {
+  const p = cur(), next = p.rep ? [false, false] : p.hold ? [false, true] : [true, false];
+  app.edit(null, () => { [p.hold, p.rep] = next; }, 'playback');
+  app.say(p.rep ? `Hold the pad: repeats ${GRIDS[state.quant[state.bank]].g ? GRIDS[state.quant[state.bank]].name : '1/16'}` : p.hold ? 'Plays while you hold' : 'Plays to the end', 3000);
+});
 
 app.listeners.push(() => {
   app.reversed.prepare(app);
@@ -135,13 +184,24 @@ app.listeners.push(() => {
   $('#app').dataset.bank = shown();
   for (const x of document.querySelectorAll('#bank button')) x.setAttribute('aria-checked', +x.dataset.bank === shown());
   for (const x of document.querySelectorAll('#tabs button')) {
-    x.setAttribute('aria-selected', x.dataset.page === app.page);
+    x.setAttribute('aria-selected', x.dataset.page === app.tabOf(app.page));
     x.hidden = app.loopsOn ? !['loops', 'song', 'file'].includes(x.dataset.page) : ['loops', 'song'].includes(x.dataset.page) || x.dataset.page === (b ? 'kit' : 'sample');
   }
   for (const x of document.querySelectorAll('.page')) x.hidden = x.dataset.page !== app.page;
+  const cells = steps() ? app.stepCells() : null;
   padEls.forEach((el, i) => {
     const look = app.loopsOn ? app.loopLook(i) : null;
     el.classList.toggle('next', !!look?.next);
+    const st = !look && cells ? app.stepLook(i, cells) : null;
+    el.classList.toggle('step', !!st?.on);
+    el.classList.toggle('muted', !look && !st && state.pads[b][i].mute);
+    if (!st) el.classList.remove('now');
+    if (st) {
+      el.querySelector('.name').textContent = st.name;
+      el.classList.remove('empty', 'sel');
+      el.setAttribute('aria-label', `Step ${i + 1}, ${st.on ? 'on' : 'off'}`);
+      return;
+    }
     if (look) {
       el.querySelector('.name').textContent = look.name;
       el.classList.toggle('empty', look.empty); el.classList.toggle('sel', look.sel);
@@ -156,7 +216,7 @@ app.listeners.push(() => {
   });
   drawVol(); drawPitch();
   toggle($('#rev'), cur().rev); $('#rev .val').textContent = cur().rev ? 'On' : 'Off';
-  toggle($('#hold'), cur().hold); $('#hold .val').textContent = cur().hold ? 'Hold' : 'One-shot';
+  toggle($('#hold'), cur().hold || cur().rep); $('#hold .val').textContent = cur().rep ? 'Repeat' : cur().hold ? 'Hold' : 'One-shot';
 });
 
 // ---------- Screen
@@ -188,7 +248,7 @@ function frame() {
   const now = engine.now(), ms = performance.now(), tr = app.transport;
   for (let i = flashes.length - 1; i >= 0; i--) if (flashes[i].time <= now - engine.latency()) {
     const [f] = flashes.splice(i, 1);
-    if (f.bank === state.bank && !app.loopsOn) flash(f.pad, ms + 90);
+    if (f.bank === state.bank && !app.loopsOn && !steps()) flash(f.pad, ms + 90);
   }
   const down = new Set([...held.values()].filter(h => h.bank === state.bank).map(h => h.i));
   lit.forEach((u, i) => { if (u && ms > u && !down.has(i)) { lit[i] = 0; padEls[i].classList.remove('lit'); } });
@@ -198,9 +258,10 @@ function frame() {
 
   const b = state.bank, i = state.sel[b], p = state.pads[b][i], len = state.bars * 4;
   const beat = tr?.playing ? tr.heard() : null;
-  const fv = app.filterView?.(), sv = app.songView?.(), info = sv ?? fv;
+  if (steps()) { const n = app.stepNow(beat); padEls.forEach((el, k) => el.classList.toggle('now', k === n)); }
+  const fv = app.filterView?.(), sv = app.songView?.(), gv = app.gridView?.(), info = sv ?? fv ?? gv;
   lcd.draw({
-    filter: fv, song: sv,
+    filter: fv, song: sv, grid: gv,
     bank: b, sel: i, bpm: state.bpm,
     title: info ? info.title : b === 0 ? drum(i).name : app.sample ? app.sample.name : 'No sample',
     wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Load to pick a file'],
@@ -209,7 +270,7 @@ function frame() {
     events: state.events, quant: state.quant, swing: state.swing, len, beat,
     icon: tr?.recording ? 'rec' : tr?.playing ? 'play' : 'stop',
     status: beat < 0 ? 'In ' + (Math.floor(beat) + 5) : `L${state.cur + 1} ` + `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
-    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? `Kit for loop ${state.cur + 1}` : null) ?? `Pad ${i + 1} V${p.vol} P${signed(p.pitch)}${p.rev ? ' Rev' : ''}${p.hold ? ' Hold' : ''}${p.ft ? ' ' + 'LHM'[p.ft - 1] + 'P' : ''}`,
+    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? `Kit for loop ${state.cur + 1}` : null) ?? [`Pad ${i + 1}`, p.mute && 'Mute', p.vol !== 100 && p.vol + '%', p.pitch && signed(p.pitch) + 'st', p.rev && 'Rev', p.hold && 'Hold', p.rep && 'Rep', p.ft && 'LHM'[p.ft - 1] + 'P'].filter(Boolean).join(' '),
     message: app.message,
   });
 }
@@ -219,6 +280,7 @@ await import('./loopui.js');
 await import('./chopui.js');
 await import('./filterui.js');
 await import('./songui.js');
+await import('./stepsui.js');
 const { restore } = await import('./save.js');
 await import('./projectsui.js');
 

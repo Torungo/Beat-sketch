@@ -102,6 +102,9 @@ button.cell:active, .key:active { box-shadow: inset 0 -1px 0 var(--key-edge); ba
 .pad.sel::after { opacity: 1; }
 .pad.next::after { opacity: 1; animation: next .4s steps(2, jump-none) infinite; }
 @keyframes next { from { background: var(--bank); } to { background: #fff; } }
+.pad.muted .name { text-decoration: line-through; opacity: .6; } .pad.muted::after { background: #1d2123; opacity: 1; }
+.pad.step { background: var(--bank); color: #14181a; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .3); } .pad.step .num { color: #14181a; } .pad.step::after { background: #fff; opacity: .9; }
+.pad.now { outline: 3px solid #fff; outline-offset: -3px; }
 .pad.lit { background: var(--bank); color: #14181a; box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .3); }
 .pad.lit .num { color: #14181a; } .pad.lit::after { background: #fff; opacity: 1; }
 
@@ -117,9 +120,9 @@ button.cell:active, .key:active { box-shadow: inset 0 -1px 0 var(--key-edge); ba
 
 #sheet { position: fixed; inset: 0; background: rgba(20, 24, 26, .6); display: grid; align-items: end; justify-items: center; z-index: 5; }
 #sheet > div { width: var(--width); background: var(--shell-hi); border-radius: 16px 16px 0 0; padding: 22px var(--side) max(16px, env(safe-area-inset-bottom)); }
-#sheet p { text-align: center; } #sheet .file { font-size: 18px; } #sheet .info { color: var(--ink-2); margin: 9px 0 20px; }
+#sheet p { text-align: center; } #sheet .file { font-size: 18px; line-height: 1.35; white-space: pre-line; } #sheet .info { color: var(--ink-2); margin: 9px 0 20px; }
 #sheet > div > div { display: grid; grid-template-columns: 1fr 2fr; gap: var(--gap); }
-#sheet .key { height: 54px; font-size: 17px; } #sheet #save { background: var(--ink); color: #fff; box-shadow: inset 0 -3px 0 #000; }
+#sheet .key { height: 54px; font-size: 17px; } #split { width: 100%; margin-bottom: var(--gap); } #sheet #save { background: var(--ink); color: #fff; box-shadow: inset 0 -3px 0 #000; }
 
 #projects { position: fixed; inset: 0; background: rgba(20, 24, 26, .6); display: grid; justify-items: center; z-index: 4; padding-top: var(--top); }
 #projects > div { width: var(--width); min-height: 0; height: 100%; overflow: hidden; background: var(--shell-hi); border-radius: 16px 16px 0 0; display: flex; flex-direction: column; padding: 0 var(--side) max(14px, env(safe-area-inset-bottom)); }
