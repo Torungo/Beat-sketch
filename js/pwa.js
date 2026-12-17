@@ -1,15 +1,17 @@
 // Offline install and updates.
 import { app } from './app.js';
+import { $ } from './ui.js';
 
 let touched = false, reloading = false;
 addEventListener('pointerdown', () => { touched = true; }, { capture: true, once: true });
 
 async function apply(reg) {
-  await app.flush?.();
+  if (await app.flush?.() === false) return; // never reload over work that isn't stored
   reloading = true;
   reg.waiting.postMessage('update');
 }
-const idle = () => !app.transport?.playing;
+// Nothing playing, nothing waiting in a sheet, and nothing to undo: a reload would lose none of it.
+const idle = () => !app.transport?.playing && !app.history.length && $('#sheet').hidden && $('#projects').hidden;
 
 if ('serviceWorker' in navigator) {
   let reg = null, hiddenAt = 0;

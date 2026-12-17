@@ -69,6 +69,7 @@ export function startVoice(graph, spec) {
   src.start(when, spec.offset, spec.len);
   // A pad never overlaps itself, and open and closed hats share one voice.
   for (const u of graph.voices) {
+    if (u.end <= u.when) continue; // already cancelled before it started
     const same = u.group === v.group;
     // Chops cut each other off, except when they land together.
     if (!same && !(u.mute && u.mute === v.mute && Math.abs(u.when - when) > TOGETHER)) continue;
@@ -96,7 +97,7 @@ export class Engine {
     // The recorded kit is read from the phone's copy of the app. Each entry: a promise for whether that kit is ready.
     this.ready = [Promise.resolve(true), this.load(1)];
     this.clicks = [false, true].map(a => this.toBuffer([renderClick(sr, a)], sr));
-    const wake = () => this.wake();
+    const wake = e => this.wake(e?.type);
     for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, wake, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.wake(); });
     addEventListener('pageshow', wake);
@@ -116,9 +117,19 @@ export class Engine {
   get running() { return this.ctx.state === 'running'; }
 
   // Called on every touch and when the app returns to the front. iOS reports 'interrupted' after calls and Siri.
-  wake() {
-    if (!this.running) { this.ctx.resume().catch(() => {}); this.silentSwitch(); return; }
+  wake(from) {
     const p = performance.now();
+    if (!this.running) {
+      this.ctx.resume().catch(() => {}); this.silentSwitch();
+      // iOS only starts audio from a finished tap. If even that doesn't bring it back, the context is dead: make a new one.
+      if ((from === 'click' || from === 'touchend') && this.everRan && p - (this.revived ?? -1e9) > 4000) {
+        this.revived = p;
+        const { ctx } = this;
+        setTimeout(() => { if (this.ctx === ctx && !this.running && !document.hidden) this.reopen(); }, 900);
+      }
+      return;
+    }
+    this.everRan = true;
     if (p - this.checked < 2000) return;
     this.checked = p;
     // After some interruptions iOS says 'running' while the clock stands still.

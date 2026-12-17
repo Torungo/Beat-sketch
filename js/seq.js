@@ -107,6 +107,7 @@ export class Transport {
     if (len !== seg.len) { // the length was changed: keep the same place in the bar
       if (this.sched > seg.at) seg.at = this.sched - mod(this.sched - seg.at, len);
       seg.len = len;
+      if (this.recording) this.recLen = len;
     }
     const hs = this.heardSeg();
     if (hs.loop !== st.cur || hs !== this.lastHeard) { this.lastHeard = hs; this.io.onLoop(hs.loop); }
@@ -149,7 +150,7 @@ export class Transport {
     abs = Math.max(abs, this.recFrom);
     let seg = this.segAt(abs), index = seg.loop, t = mod(abs - seg.at, seg.len), at = place(t, st.quant[bank], st.swing);
     const pass = st.overdub ? seg : 'take'; // Undo takes back one trip, or the whole take when replacing
-    if (pass !== this.pass) { this.pass = pass; this.io.beforePass(); }
+    if (pass !== this.pass) { this.io.beforePass(); this.pass = pass; }
     const skip = abs - t + at;
     // Just early for the next loop's downbeat: it belongs to that loop, not to the start of this one.
     if (at >= seg.len - 1e-6) {

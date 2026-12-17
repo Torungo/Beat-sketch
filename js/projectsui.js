@@ -5,16 +5,20 @@ import { $ } from './ui.js';
 import { share } from './share.js';
 
 const sheet = $('#projects'), box = $('#plist'), note = $('#pnote');
-let open = null, sure = null, busy = false; // id of the project whose options show, and of the one about to be deleted
+let open = null, sure = null; // id of the project whose options show, and of the one about to be deleted
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const when = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-// One job at a time; failures are shown in the sheet.
-async function job(fn, failed) {
-  if (busy) return;
-  busy = true; sheet.classList.add('busy');
-  try { await fn(); } catch (e) { note.textContent = failed; } finally { busy = false; sheet.classList.remove('busy'); }
+// One job at a time, in order; failures are shown in the sheet.
+let line = Promise.resolve();
+function job(fn, failed) {
+  return line = line.then(async () => {
+    sheet.classList.add('busy');
+    try { await fn(); }
+    catch (e) { note.textContent = e.message === 'unsaved' ? "This beat couldn't be saved, so it stays open. Free some space: delete a project here, or make a backup first." : failed; }
+    finally { sheet.classList.remove('busy'); }
+  });
 }
 
 async function draw() {
@@ -47,10 +51,11 @@ async function draw() {
   }));
 }
 const DEFAULT = 'Every project saves itself as you play.';
-function close() { sheet.hidden = true; open = sure = null; document.activeElement?.blur(); app.changed(false); }
+function close() { sheet.hidden = true; $('#app').inert = false; open = sure = null; document.activeElement?.blur(); app.changed(false); }
 
-$('#library').addEventListener('click', () => { note.textContent = DEFAULT; sheet.hidden = false; job(draw, "Couldn't read your projects."); });
+$('#library').addEventListener('click', () => { note.textContent = DEFAULT; sheet.hidden = false; $('#app').inert = true; $('#pclose').focus({ preventScroll: true }); job(draw, "Couldn't read your projects."); });
 $('#pclose').addEventListener('click', close);
+sheet.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
 $('#pnew').addEventListener('click', () => job(async () => { await newProject(); close(); app.say(app.project.name + ' started'); }, "Couldn't start a project."));
 $('#pbackup').addEventListener('click', () => job(async () => {

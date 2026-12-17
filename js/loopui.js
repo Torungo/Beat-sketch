@@ -1,12 +1,12 @@
 // Transport row, Loop page, File page.
 import { app } from './app.js';
-import { GRIDS, Transport } from './seq.js';
+import { GRIDS, Transport, place } from './seq.js';
 import { renderLoop, renderSong, songSeconds } from './export.js';
 import { share } from './share.js';
 import { $, slider, toggle } from './ui.js';
 
 const { state, engine } = app;
-export const clock = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+export const clock = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 const tr = app.transport = new Transport({
   state,
@@ -24,12 +24,17 @@ const tr = app.transport = new Transport({
 });
 setInterval(() => tr.tick(), 25);
 
-let lock = null;
+let lock = null, asking = false;
 async function stayAwake() {
+  if (asking) return; // the answer below looks at the transport again
+  asking = true;
   try {
-    if (tr.playing && !lock && !document.hidden) { lock = await navigator.wakeLock?.request('screen'); lock?.addEventListener('release', () => { lock = null; }); }
-    else if (!tr.playing && lock) await lock.release();
-  } catch { lock = null; }
+    if (tr.playing && !lock && !document.hidden) {
+      lock = await navigator.wakeLock?.request('screen') ?? null;
+      lock?.addEventListener('release', () => { lock = null; });
+    }
+    if (!tr.playing && lock) await lock.release();
+  } catch { lock = null; } finally { asking = false; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
 
@@ -75,6 +80,8 @@ const drawBpm = slider($('#bpm'), {
 
 for (const id of ['#bars', '#lbars']) $(id).addEventListener('click', () => app.edit(null, () => {
   const old = state.bars * 4;
+  // A downbeat played a touch early is stored at the very end of the loop. It means beat 1, so put it there.
+  for (const e of state.events) if (e.t < old && place(e.t, state.quant[e.b], state.swing) >= old - 1e-6) e.t = 0;
   state.bars = { 1: 2, 2: 4, 4: 1 }[state.bars];
   const len = state.bars * 4;
   // A longer loop repeats what is there, unless the new bars already hold something.
@@ -101,6 +108,7 @@ for (const id of ['#clearloop', '#lclear']) $(id).addEventListener('click', () =
 let rendering = false;
 async function exportWav(render, label, info) {
   if (rendering) return;
+  app.stopAll(); // writing a long file would make the beat stutter
   rendering = true; app.say('Rendering...', 60000);
   await new Promise(r => setTimeout(r, 50)); // let the message show before the work starts
   try {

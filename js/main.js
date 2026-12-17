@@ -9,7 +9,10 @@ import { mod } from './seq.js';
 const { state } = app;
 app.engine = new Engine(s => {
   if (s === 'reopened') app.transport?.stop(); // a new audio clock starts from zero
-  if (s === 'interrupted' && !document.hidden) app.say('Tap to bring back the sound', 5000);
+  if (s === 'interrupted') { // a call, Siri or an alarm: stop cleanly instead of carrying on out of time afterwards
+    app.stopAll?.();
+    if (!document.hidden) app.say('Tap to bring back sound', 5000);
+  }
   app.dirty = true;
 });
 const engine = app.engine, lcd = new Lcd($('#lcd canvas'));
@@ -71,7 +74,7 @@ addEventListener('keydown', e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input') || modal()) return;
   const i = KEYS.indexOf(e.key.toLowerCase());
   if (i >= 0 && e.key.length === 1) padDown('k' + i, i, engine.timeOf(e));
-  else if (e.key === ' ') { e.preventDefault(); app.playStop?.(); }
+  else if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); app.playStop?.(); }
 });
 addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if (i >= 0) padUp('k' + i, engine.timeOf(e)); });
 
@@ -106,10 +109,11 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button')
 
 for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('click', async () => {
   const k = +el.dataset.kit;
-  if (k === state.kit) return;
+  if (k === state.kit && await engine.ready[k]) return;
   if (!await engine.ready[k]) { // try again: the first opening may have lost its connection
     if (!await (engine.ready[k] = engine.load(k))) { app.say("Couldn't load that kit", 4000); return; }
   }
+  if (k === state.kit) { app.changed(false); return; }
   app.edit(null, () => { state.kit = k; });
   app.say(`Loop ${state.cur + 1}: ${KITS[k].name} kit`);
 });
@@ -222,7 +226,8 @@ addEventListener('resize', () => { lcd.fit(); app.dirty = true; });
 app.changed(false);
 lcd.fit();
 requestAnimationFrame(frame);
-await restore();
+$('#app').inert = true; // nothing can be changed until the last project is in place
+try { await restore(); } finally { $('#app').inert = false; }
 app.changed(false);
 app.ready = true;
 window.beatSketch = { app, engine, lcd }; // for the tests

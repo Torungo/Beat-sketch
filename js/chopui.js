@@ -25,12 +25,26 @@ export async function makeSample(id, name, bytes) {
   return { id, name, bytes, buffer, line: outline(buffer) };
 }
 
+// Length in seconds without decoding, or 0 if the phone won't say.
+const lengthOf = file => new Promise(ok => {
+  const a = new Audio(), url = URL.createObjectURL(file), end = s => { URL.revokeObjectURL(url); a.removeAttribute('src'); ok(s); };
+  const late = setTimeout(end, 3000, 0);
+  a.preload = 'metadata';
+  a.onloadedmetadata = () => { clearTimeout(late); end(Number.isFinite(a.duration) ? a.duration : 0); };
+  a.onerror = () => { clearTimeout(late); end(0); };
+  a.src = url;
+});
+
 async function load(file) {
   if (file.size > 150e6) { app.say('File is over 150 MB'); return; }
   finishTap(); busy = true; app.say('Loading...', 60000);
+  const into = app.project.id;
   try {
+    // Decoded audio takes about 23 MB a minute. Much more than this and iOS closes the app.
+    if (await lengthOf(file) > 720) { app.say('Too long: 12 min is the most', 4000); busy = false; return; }
     const sample = await makeSample(Date.now().toString(36), file.name.replace(/\.[^.]+$/, ''), await file.arrayBuffer());
     if (sample.buffer.duration < 0.05) throw new Error('empty');
+    if (app.project.id !== into) { app.say('Load it again here'); busy = false; return; } // another project was opened meanwhile
     app.remember();
     // Undo can bring back the sample before this one, but not older ones: full songs take a lot of memory.
     const last = app.history.findLastIndex(h => h.sample && h.sample !== app.sample);
@@ -80,9 +94,9 @@ $('#tap').addEventListener('click', () => {
   if (!app.sample || busy) return;
   if (tapping) { finishTap(); return; }
   app.stopAll?.();
-  app.remember();
+  const entry = app.remember();
   state.zoom = false;
-  tapping = { voice: audition(0), count: 0, open: -1 };
+  tapping = { voice: audition(0), count: 0, open: -1, entry };
   app.say('Tap any pad at each cut', 3000); app.changed(false);
 });
 
@@ -106,11 +120,11 @@ app.chopTap = time => {
 
 function finishTap() {
   if (!tapping) return;
-  const { voice, count, open } = tapping, t = position(engine.now());
+  const { voice, count, open, entry } = tapping, t = position(engine.now());
   if (open >= 0 && t - slices()[open].s > 0.05) slices()[open].e = t;
   tapping = null;
   cutVoice(voice, engine.ctx.currentTime);
-  if (!count) app.history.pop();
+  if (!count && app.history.includes(entry)) app.history.splice(app.history.indexOf(entry), 1);
   app.say(count ? `${count} slice${count > 1 ? 's' : ''} set` : 'No cuts made');
   app.changed();
 }

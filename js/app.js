@@ -49,6 +49,8 @@ export const app = {
     this.history.push({ json: JSON.stringify(Object.fromEntries(UNDOABLE.map(k => [k, s[k]]))), sample: this.sample });
     if (this.history.length > 100) this.history.shift();
     this.lastKey = null;
+    if (this.transport) this.transport.pass = null; // hits played after this are a new undo step
+    return this.history.at(-1);
   },
   // Edits with the same key in quick succession undo as one step.
   edit(key, fn) {
@@ -61,11 +63,12 @@ export const app = {
   undo() {
     const h = this.history.pop();
     if (!h) { this.say('Nothing to undo'); return; }
+    const hadSong = this.state.song.length > 0;
     Object.assign(this.state, JSON.parse(h.json));
     this.sample = h.sample; this.lastKey = null;
     this.transport?.setBpm(this.state.bpm);
-    if (!this.state.song.length) this.state.songOn = false;
-    if (this.transport) this.transport.pass = -1;
+    if (!this.state.song.length) this.state.songOn = false; else if (!hadSong) this.state.songOn = true;
+    if (this.transport) { this.transport.pass = null; this.transport.cleared.clear(); }
     this.say('Undone');
     this.changed();
   },
