@@ -1,4 +1,4 @@
-// The "Get a sample" sheet: a file, the microphone, or a loop you already made.
+// The "New sample" sheet: a file, the microphone, or a loop you already made.
 import { app } from './app.js';
 import { loadFile } from './chopui.js';
 import { renderLoop } from './export.js';

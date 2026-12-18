@@ -51,7 +51,7 @@ export function cutVoice(v, t, fade = 0.004) {
 
 const TOGETHER = 0.05; // seconds: pads pressed closer than this count as one chord
 
-// spec: { buffer, offset, len (seconds of buffer), rate, gain, when, hold (seconds or undefined), group, mute, fade, ...info }
+// spec: { buffer, offset, len (seconds of buffer), rate, gain, when, hold (seconds or undefined), group, mute, fade: [in, out] in seconds or nothing, ...info }
 export function startVoice(graph, spec) {
   const { ctx } = graph, when = Math.max(spec.when ?? 0, ctx.currentTime);
   const src = ctx.createBufferSource(), amp = ctx.createGain(), cut = ctx.createGain();
@@ -59,11 +59,10 @@ export function startVoice(graph, spec) {
   src.playbackRate.value = spec.rate;
   const dur = spec.len / spec.rate, end = when + dur;
   if (spec.fade) {
-    const f = Math.min(0.002, dur / 4), o = Math.min(0.004, dur / 4);
-    amp.gain.setValueAtTime(0, when);
-    amp.gain.linearRampToValueAtTime(spec.gain, when + f);
-    amp.gain.setValueAtTime(spec.gain, end - o);
-    amp.gain.linearRampToValueAtTime(0, end);
+    const f = Math.min(spec.fade[0], dur / 4), o = Math.min(spec.fade[1], dur / 4);
+    amp.gain.setValueAtTime(f ? 0 : spec.gain, when);
+    if (f) amp.gain.linearRampToValueAtTime(spec.gain, when + f);
+    if (o) { amp.gain.setValueAtTime(spec.gain, end - o); amp.gain.linearRampToValueAtTime(0, end); }
   } else amp.gain.value = spec.gain;
   const filt = spec.filter ? makeFilter(ctx, spec.filter) : null;
   if (filt) { src.connect(filt.input); filt.output.connect(amp); } else src.connect(amp);
@@ -98,9 +97,9 @@ export class Engine {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
     this.open();
     const sr = this.ctx.sampleRate;
-    this.kits = [KITS[0].sounds.map((k, i) => this.asSound(this.toBuffer([renderSound(i, sr)], sr))), []];
-    // The recorded kit is read from the phone's copy of the app. Each entry: a promise for whether that kit is ready.
-    this.ready = [Promise.resolve(true), this.load(1)];
+    this.kits = KITS.map((kit, k) => k ? [] : kit.sounds.map((_, i) => this.asSound(this.toBuffer([renderSound(i, sr)], sr))));
+    // Recorded kits are read from the phone's copy of the app. Each entry: a promise for whether that kit is ready.
+    this.ready = KITS.map((_, k) => k ? this.load(k) : Promise.resolve(true));
     this.clicks = [false, true].map(a => this.toBuffer([renderClick(sr, a)], sr));
     const wake = e => this.wake(e?.type);
     for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, wake, { capture: true, passive: true });

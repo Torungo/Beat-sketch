@@ -3,6 +3,8 @@ import { app } from './app.js';
 import { KITS } from './kits.js';
 import { Engine, cutVoice } from './engine.js';
 import { Lcd } from './lcd.js';
+import { setHaptics, surface } from './haptics.js';
+import { applyLook, settings, settingsSheet } from './settings.js';
 import { $, slider, toggle } from './ui.js';
 import { GRIDS, mod, place } from './seq.js';
 
@@ -16,15 +18,19 @@ app.engine = new Engine(s => {
   app.dirty = true;
 });
 const engine = app.engine, lcd = new Lcd($('#lcd canvas'));
+applyLook(lcd);
 const drum = i => KITS[state.kit].sounds[i];
 
 // ---------- Pads
 
+const KEYS = '1234qwerasdfzxcv'; // for playing on a computer
 const padEls = Array.from({ length: 16 }, (_, i) => {
   const b = document.createElement('button');
   b.className = 'pad'; b.dataset.pad = i;
-  b.innerHTML = `<span class="num">${i + 1}</span><span class="name"></span>`;
+  b.innerHTML = `<span class="num">${i + 1}</span><span class="ico"></span><span class="name"></span>`;
+  b.dataset.key = KEYS[i].toUpperCase();
   $('#pads').append(b);
+  surface(b);
   return b;
 });
 const steps = () => app.stepsOn?.(), keys = () => app.keysOn?.();
@@ -95,23 +101,25 @@ function stopRoll(r) {
 }
 
 const pads = $('#pads');
+let fingerAt = -1e9; // when a finger or the mouse was last on a pad
 pads.addEventListener('pointerdown', e => {
   const el = e.target.closest('.pad');
   if (!el || e.button > 0) return;
-  e.preventDefault();
+  if (e.pointerType === 'mouse') e.preventDefault();
+  fingerAt = performance.now();
   padDown(e.pointerId, +el.dataset.pad, engine.timeOf(e));
 });
-for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => padUp(e.pointerId, engine.timeOf(e)));
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (held.has(e.pointerId) || e.target.closest?.('#pads')) fingerAt = performance.now(); padUp(e.pointerId, engine.timeOf(e)); });
 // Only VoiceOver and keyboards click without a pointer.
 pads.addEventListener('click', e => {
   const el = e.target.closest('.pad');
-  if (el && e.detail === 0 && e.pointerType !== 'touch' && e.pointerType !== 'mouse') { padDown('click', +el.dataset.pad, engine.now()); setTimeout(() => padUp('click', engine.now()), 150); }
+  if (el && performance.now() - fingerAt > 700) { padDown('click', +el.dataset.pad, engine.now()); setTimeout(() => padUp('click', engine.now()), 150); }
 });
 
 // Keys for trying it on a computer
-const KEYS = '1234qwerasdfzxcv', modal = () => !$('#sheet').hidden || !$('#projects').hidden || !$('#get').hidden;
+const modal = () => ['#sheet', '#projects', '#get', '#settings'].some(s => !$(s).hidden);
 addEventListener('keydown', e => {
-  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input') || modal()) return;
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input:not(.tick, .tickswitch)') || modal()) return;
   const i = KEYS.indexOf(e.key.toLowerCase());
   if (i >= 0 && e.key.length === 1) padDown('k' + i, i, engine.timeOf(e));
   else if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); app.playStop?.(); }
@@ -120,9 +128,10 @@ addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if
 
 // ---------- Keep iOS gestures off the instrument
 
-document.addEventListener('touchstart', e => { if (e.target.closest?.('#pads, #lcd canvas, .fader')) e.preventDefault(); }, { passive: false });
+const tickable = e => e.target.classList?.contains('tick'); // iOS must see these touches to its end: see haptics.js
+document.addEventListener('touchstart', e => { if (e.target.closest?.('#pads, #touch, .fader') && !tickable(e)) e.preventDefault(); }, { passive: false });
 for (const t of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart', 'dragstart'])
-  document.addEventListener(t, e => { if (!e.target.closest?.(t === 'touchmove' ? '#plist' : 'input')) e.preventDefault(); }, { passive: false });
+  document.addEventListener(t, e => { if (!(t === 'touchmove' ? tickable(e) || e.target.closest?.('#plist') : e.target.closest?.('input:not(.tick)'))) e.preventDefault(); }, { passive: false });
 
 // ---------- Mode switch and pages
 
@@ -133,7 +142,7 @@ export function showBank(b) {
   app.showLoops(b === 2);
   if (b === 2) { app.changed(false); return; }
   state.bank = b;
-  // Pressing DRUMS offers the two kits, unless you are in the middle of filtering or on the loop and file pages.
+  // Pressing DRUMS offers the kits, unless you are in the middle of filtering or on the loop and file pages.
   if (b === 0 && (again || ['sample', 'pad'].includes(app.page))) app.page = 'kit';
   if (b === 1 && app.page === 'kit') app.page = 'pad';
   if (b === 1 && !app.sample) app.needSample?.();
@@ -148,6 +157,9 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button')
 
 // ---------- Kit page
 
+for (const el of document.querySelectorAll('[data-kit]')) {
+  el.innerHTML = KITS[el.dataset.kit].icon; el.setAttribute('aria-label', KITS[el.dataset.kit].name + ' kit');
+}
 for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('click', async () => {
   const k = +el.dataset.kit;
   if (k === state.kit && await engine.ready[k]) return;
@@ -156,7 +168,7 @@ for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('c
   }
   if (k === state.kit) { app.changed(false); return; }
   app.edit(null, () => { state.kit = k; }, 'kit change');
-  app.say(`Loop ${state.cur + 1}: ${KITS[k].name} kit`);
+  app.say(`New kit for loop ${state.cur + 1}`);
 });
 app.listeners.push(() => { for (const el of document.querySelectorAll('[data-kit]')) toggle(el, +el.dataset.kit === state.kit); });
 
@@ -181,6 +193,7 @@ $('#hold').addEventListener('click', () => {
   app.say(p.rep ? `Hold the pad: repeats ${GRIDS[state.quant[state.bank]].g ? GRIDS[state.quant[state.bank]].name : '1/16'}` : p.hold ? 'Plays while you hold' : 'Plays to the end', 3000);
 });
 
+const kitOn = padEls.map(() => null); // the kit icon on each pad in LOOPS
 app.listeners.push(() => {
   app.reversed.prepare(app);
   const b = state.bank;
@@ -190,10 +203,11 @@ app.listeners.push(() => {
     x.setAttribute('aria-selected', x.dataset.page === app.tabOf(app.page));
     x.hidden = app.loopsOn ? !['loops', 'song', 'filter', 'file'].includes(x.dataset.page) : ['loops', 'song'].includes(x.dataset.page) || x.dataset.page === (b ? 'kit' : 'sample');
   }
-  for (const x of document.querySelectorAll('.page')) x.hidden = x.dataset.page !== app.page;
+  for (const x of document.querySelectorAll('#panel .page')) x.hidden = x.dataset.page !== app.page;
   const cells = steps() ? app.stepCells() : null;
   padEls.forEach((el, i) => {
-    const look = app.loopsOn ? app.loopLook(i) : null;
+    const look = app.loopsOn ? app.loopLook(i) : null, kit = look?.icon ?? null;
+    if (kit !== kitOn[i]) { kitOn[i] = kit; el.querySelector('.ico').innerHTML = kit === null ? '' : KITS[kit].icon; }
     el.classList.toggle('next', !!look?.next);
     const st = !look && cells ? app.stepLook(i, cells) : null;
     el.classList.toggle('step', !!st?.on);
@@ -280,13 +294,13 @@ function frame() {
     loops: app.loopsOn, filter: fv, song: sv, grid: gv, roll: kv,
     bank: b, sel: i, bpm: state.bpm,
     title: info ? info.title : b === 0 ? drum(i).name : app.sample ? app.sample.name : 'No sample',
-    wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Get to add one'],
-    slices: b ? state.pads[1] : null, heads: heads(now),
+    wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Insert to add one'],
+    slices: b ? state.pads[1] : null, trim: app.drumCut(), heads: heads(now),
     zoom: b && app.sample ? state.zoom ? 'All' : 'Zoom' : null,
     events: state.events, quant: state.quant, swing: state.swing, len, beat,
     icon: tr?.recording ? 'rec' : tr?.playing ? 'play' : 'stop',
     status: beat < 0 ? 'In ' + (Math.floor(beat) + 5) : `L${state.cur + 1} ` + `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
-    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? `Kit for loop ${state.cur + 1}` : null) ?? [`Pad ${i + 1}`, p.mute && 'Mute', p.vol !== 100 && p.vol + '%', p.pitch && signed(p.pitch) + 'st', p.rev && 'Rev', p.hold && 'Hold', p.rep && 'Rep', p.ft && 'LHM'[p.ft - 1] + 'P', p.ea && 'Echo', p.ra && 'Verb'].filter(Boolean).join(' '),
+    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? `Kit for loop ${state.cur + 1}` : null) ?? [`Pad ${i + 1}`, !b && p.cut[state.kit] && 'Cut', p.mute && 'Mute', p.vol !== 100 && p.vol + '%', p.pitch && signed(p.pitch) + 'st', p.rev && 'Rev', p.hold && 'Hold', p.rep && 'Rep', p.ft && 'LHM'[p.ft - 1] + 'P', p.ea && 'Echo', p.ra && 'Verb'].filter(Boolean).join(' '),
     message: app.message,
   });
 }
@@ -294,6 +308,7 @@ function frame() {
 app.lcd = lcd;
 await import('./loopui.js');
 await import('./chopui.js');
+await import('./trimui.js');
 await import('./stepsui.js');
 await import('./fxui.js');
 await import('./keysui.js');
@@ -301,6 +316,10 @@ await import('./songui.js');
 const { restore } = await import('./save.js');
 await import('./projectsui.js');
 await import('./getui.js');
+
+settingsSheet(app);
+surface($('#touch'), true);
+setHaptics(settings.haptics);
 
 addEventListener('resize', () => { lcd.fit(); app.dirty = true; });
 app.changed(false);

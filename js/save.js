@@ -1,6 +1,7 @@
 // Projects: every project saves itself as you work. Also backup files.
 import { app, fresh, upgrade } from './app.js';
 import { makeSample } from './chopui.js';
+import { settings } from './settings.js';
 import { run, get, all, tidy } from './store.js';
 
 let loaded = false, timer = 0, dirty = false, queue = Promise.resolve(true);
@@ -124,7 +125,9 @@ export async function openProject(id, check = true) {
 }
 export async function newProject(check = true) {
   app.stopAll(); if (check) await settle(); else await flush();
-  const p = { id: newId(), name: await nextName(), project: fresh() };
+  const project = { ...fresh(), bpm: settings.bpm };
+  for (const l of project.loops) l.kit = settings.kit;
+  const p = { id: newId(), name: await nextName(), project };
   await apply(p, null);
   dirty = true; await flush();
   app.changed(false);

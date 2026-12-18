@@ -3,13 +3,15 @@ import { KITS } from './kits.js';
 
 const filter = () => ({ ft: 0, fc: 50, fr: 15 }); // see filter.js
 const sends = () => ({ ea: 0, ra: 0 }); // echo and reverb amounts
+const FADE = [0.002, 0.004];
 const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ...filter(), ...sends() });
 export const LOOPS = 16;
 // Every loop has its own length, hits and drum kit. Pad settings, samples, tempo, quantize and swing are shared.
 export const fresh = () => ({
   bpm: 90, quant: [3, 3, 3], swing: 50, overdub: true, metro: true,
   bank: 0, sel: [12, 0], zoom: false,
-  pads: [Array.from({ length: 16 }, pad), Array.from({ length: 16 }, () => ({ ...pad(), s: null, e: null }))],
+  pads: [Array.from({ length: 16 }, () => ({ ...pad(), cut: {} })), // cut: see trimui.js
+     Array.from({ length: 16 }, () => ({ ...pad(), s: null, e: null }))],
   loops: Array.from({ length: LOOPS }, () => ({ bars: 2, kit: 0, events: [] })),
   cur: 0, // the loop being heard and edited
   song: [], songOn: false, // loop numbers in playing order, and whether Play runs them
@@ -112,12 +114,13 @@ export const app = {
     const p = this.state.pads[bank][i], rate = 2 ** ((p.pitch + n) / 12), gain = (p.vol / 100) ** 1.6 * v;
     const base = { bank, pad: i, rate, gain, hold: undefined, rev: p.rev, ea: p.ea, ra: p.ra, filter: p.ft ? { ft: p.ft, fc: p.fc, fr: p.fr } : null };
     if (bank === 0) {
-      const buffer = this.engine.sound(kit, i).buffer, len = buffer.duration;
-      return { ...base, buffer: p.rev ? reversed.get(this, 'd' + kit + '.' + i, buffer, 0, len) : buffer, offset: 0, len, at: 0, group: KITS[kit].sounds[i].choke ?? 'd' + i, fade: p.rev };
+      const { buffer } = this.engine.sound(kit, i), d = buffer.duration, [a, b] = p.cut?.[kit] ?? [0, 1], at = a * d, len = (b - a) * d;
+      const fade = p.rev ? FADE : a > 0 || b < 1 ? [a > 0 ? 0.002 : 0, b < 1 ? 0.012 : 0] : null; // an uncut start keeps its attack
+      return { ...base, buffer: p.rev ? reversed.get(this, 'd' + kit + '.' + i, buffer, at, at + len) : buffer, offset: p.rev ? 0 : at, len, at, group: KITS[kit].sounds[i].choke ?? 'd' + i, fade };
     }
     if (!this.sample || p.s === null) return null;
     const { buffer } = this.sample, len = p.e - p.s;
-    return { ...base, buffer: p.rev ? reversed.get(this, 'c' + i, buffer, p.s, p.e) : buffer, offset: p.rev ? 0 : p.s, len, at: p.s, group: 'c' + i, mute: 'chop', fade: true };
+    return { ...base, buffer: p.rev ? reversed.get(this, 'c' + i, buffer, p.s, p.e) : buffer, offset: p.rev ? 0 : p.s, len, at: p.s, group: 'c' + i, mute: 'chop', fade: FADE };
   },
 
   // Backwards copies are made when a pad changes, not when it is hit.

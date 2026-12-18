@@ -1,17 +1,28 @@
 // Small control helpers shared by the panels.
+import { step as tick, surface } from './haptics.js';
 export const $ = s => document.querySelector(s);
 
 // A cell you drag sideways to change a value. Two quick taps put back `reset`, if given. Also works with arrow keys and VoiceOver.
 export function slider(el, opts) {
-  const { get, set, min, max, step = 1, travel = 200, label, text, tap } = opts;
+  const { get, set, min, max, step = 1, travel = 200, label, text, tap, done } = opts;
   let drag = null, lastTap = -1e9;
   el.setAttribute('role', 'slider'); el.setAttribute('aria-label', label);
   el.setAttribute('aria-valuemin', min); el.setAttribute('aria-valuemax', max);
   const clamp = v => Math.max(min, Math.min(max, Math.round(v / step) * step));
-  const put = v => { v = clamp(v); if (v !== get()) set(v); };
+  // A tick for every notch: the roundest amount that takes about 5 points of sliding, and both ends.
+  const per = (max - min) / travel * 4.6, notch = [1, 2, 5, 10, 25].find(n => n * step >= per) * step;
+  const put = v => {
+    v = clamp(v);
+    const was = get();
+    if (v === was) return;
+    set(v);
+    if (drag?.moved && (Math.floor(v / notch) !== Math.floor(was / notch) || v === min || v === max)) tick();
+  };
+  surface(el, true);
   el.addEventListener('pointerdown', e => {
     el.setPointerCapture(e.pointerId);
     drag = { id: e.pointerId, x: e.clientX, v: get(), moved: false };
+    el.classList.add('held');
   });
   el.addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -22,7 +33,8 @@ export function slider(el, opts) {
   });
   const end = e => {
     if (!drag || e.pointerId !== drag.id) return;
-    const was = drag; drag = null; el.classList.remove('dragging');
+    const was = drag; drag = null; el.classList.remove('dragging', 'held');
+    if (was.moved) done?.();
     if (was.moved || e.type !== 'pointerup') return;
     tap?.(e);
     const { reset } = opts; // read late: it may depend on what the cell is showing

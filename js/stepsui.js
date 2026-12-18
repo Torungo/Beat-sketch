@@ -6,7 +6,7 @@ import { KITS } from './kits.js';
 import { GRIDS, mod, place } from './seq.js';
 import { $, slider, toggle } from './ui.js';
 
-const { state, engine, transport: tr } = app, canvas = $('#lcd canvas');
+const { state, engine, transport: tr } = app, canvas = $('#touch');
 let bar = 0, soft = false;
 const SOFT = 0.35;
 

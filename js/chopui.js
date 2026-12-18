@@ -2,10 +2,11 @@
 import { app } from './app.js';
 import { findHits } from './chop.js';
 import { cutVoice } from './engine.js';
+import { notches } from './haptics.js';
 import { outline } from './lcd.js';
 import { $, toggle } from './ui.js';
 
-const { state, engine } = app, canvas = $('#lcd canvas');
+const { state, engine } = app, canvas = $('#touch');
 const slices = () => state.pads[1];
 let busy = false;
 
@@ -78,7 +79,7 @@ let tapping = null; // { voice, count, open: index of the slice still running }
 
 function audition(from) {
   const { buffer } = app.sample;
-  const voice = engine.play({ buffer, offset: from, len: buffer.duration - from, rate: 1, gain: 1, at: from, group: 'audition', fade: true, bank: 1, pad: -1 });
+  const voice = engine.play({ buffer, offset: from, len: buffer.duration - from, rate: 1, gain: 1, at: from, group: 'audition', fade: [0.002, 0.004], bank: 1, pad: -1 });
   voice.src.addEventListener('ended', () => { if (tapping?.voice === voice) finishTap(); });
   return voice;
 }
@@ -149,7 +150,7 @@ canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
   const view = app.view(), p = slices()[state.sel[1]], perPx = (view[1] - view[0]) / w.width, t = view[0] + (e.clientX - box.left) * perPx;
   const edge = p.s === null ? null : Math.abs(t - p.s) <= Math.abs(t - p.e) ? 's' : 'e';
-  drag = { id: e.pointerId, view, perPx, t, edge, x: e.clientX, from: p[edge], pad: state.sel[1], moved: false };
+  drag = { id: e.pointerId, view, perPx, t, edge, x: e.clientX, from: p[edge], pad: state.sel[1], moved: false, notch: notches() };
 });
 canvas.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id || tapping) return;
@@ -165,6 +166,7 @@ canvas.addEventListener('pointermove', e => {
   }
   const p = slices()[drag.pad], v = drag.from + (e.clientX - drag.x) * drag.perPx, d = app.sample.buffer.duration;
   if (drag.edge === 's') p.s = Math.max(0, Math.min(p.e - 0.01, v)); else p.e = Math.min(d, Math.max(p.s + 0.01, v));
+  drag.notch(e.clientX);
   app.say(`${drag.edge === 's' ? 'Start' : 'End'} ${p[drag.edge].toFixed(3)} s`, 900);
   app.changed();
 });

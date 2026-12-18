@@ -3,9 +3,10 @@
 import { app } from './app.js';
 import { FILTERS, hz, hzText, level } from './filter.js';
 import { ECHO, LOFI, PUNCH, SPACE, repeats } from './fx.js';
+import { notches } from './haptics.js';
 import { $, slider, toggle } from './ui.js';
 
-const { state, engine, transport: tr } = app, canvas = $('#lcd canvas');
+const { state, engine, transport: tr } = app, canvas = $('#touch');
 let which = 0;
 const page = () => app.page === 'filter', track = () => app.loopsOn;
 const target = () => track() ? state.track : state.pads[state.bank][state.sel[state.bank]];
@@ -49,7 +50,7 @@ let finger = null;
 canvas.addEventListener('pointerdown', e => {
   if (!page() || finger) return;
   canvas.setPointerCapture(e.pointerId);
-  finger = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  finger = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, nx: notches(10), ny: notches(10) };
 });
 canvas.addEventListener('pointermove', e => {
   if (finger?.id !== e.pointerId) return;
@@ -62,6 +63,7 @@ canvas.addEventListener('pointermove', e => {
   const clamp = v => Math.round(Math.max(0, Math.min(1, v)) * 100);
   of(f.a)[f.a.k] = clamp((e.clientX - box.left) / w.width);
   of(f.b)[f.b.k] = clamp(1 - (e.clientY - box.top - w.top) / w.height);
+  finger.nx(e.clientX); finger.ny(e.clientY);
   app.changed();
 });
 for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, e => { if (finger?.id === e.pointerId) finger = null; });

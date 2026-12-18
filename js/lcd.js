@@ -1,9 +1,8 @@
-// The sampler screen. Everything is drawn on a real grid of 2-point dots.
+// The sampler screen. Everything is drawn on a real grid of dots, 2 points wide on a phone and larger on bigger screens.
 import { drawText, textWidth, clean } from './font.js';
 import { place, mod } from './seq.js';
 
-const BG = '#1b2aa8', INK = '#eef3ff', MID = '#93a0f2', DIM = '#4756d0';
-const DOT = 2, HEAD = 12, STRIP = 13, FOOT = 10;
+const HEAD = 12, STRIP = 13, FOOT = 10;
 
 const BOX = { w: 22, h: 16 }; // one song step, gap included
 
@@ -38,37 +37,40 @@ function columns(buffer, line, from, to, n) {
 
 export class Lcd {
   constructor(canvas) {
-    this.canvas = canvas; this.g = canvas.getContext('2d'); this.key = null;
+    this.canvas = canvas; this.g = canvas.getContext('2d'); this.key = null; this.dot = 2;
+    this.setColors({ bg: '#1b2aa8', ink: '#eef3ff', mid: '#93a0f2', dim: '#4756d0' });
     this.fit();
   }
+  setColors(c) { this.colors = c; }
   fit() {
-    const box = this.canvas.parentElement, w = Math.floor(box.clientWidth / DOT), h = Math.floor(box.clientHeight / DOT);
-    if (w === this.w && h === this.h || w < 40 || h < 40) return;
+    const box = this.canvas.closest('#lcd'), DOT = Math.max(2, Math.round(box.clientWidth / 180)), w = Math.floor(box.clientWidth / DOT), h = Math.floor(box.clientHeight / DOT);
+    if (w === this.w && h === this.h && DOT === this.dot || w < 40 || h < 40) return;
+    this.dot = DOT; box.style.setProperty('--dot', DOT + 'px');
     this.w = this.canvas.width = w; this.h = this.canvas.height = h;
     this.canvas.style.width = w * DOT + 'px'; this.canvas.style.height = h * DOT + 'px';
     this.key = null;
   }
   // Waveform area in page points, for touch.
-  get wave() { return { top: HEAD * DOT, height: (this.h - HEAD - STRIP - FOOT - 2) * DOT, width: this.w * DOT }; }
+  get wave() { const DOT = this.dot; return { top: HEAD * DOT, height: (this.h - HEAD - STRIP - FOOT - 2) * DOT, width: this.w * DOT }; }
 
   // Bar under a touch on the step grid, or null
   rowAt(y) {
     if (!this.grid) return null;
-    const { y0, rh, bars } = this.grid, b = Math.floor((y / DOT - y0) / rh);
+    const { y0, rh, bars } = this.grid, b = Math.floor((y / this.dot - y0) / rh);
     return b >= 0 && b < bars ? b : null;
   }
 
   // Song step under a touch, or null
   stepAt(x, y) {
     if (!this.steps) return null;
-    const c = Math.floor(x / DOT / BOX.w), l = Math.floor((y / DOT - HEAD) / BOX.h), { first, per, rows } = this.steps;
+    const c = Math.floor(x / this.dot / BOX.w), l = Math.floor((y / this.dot - HEAD) / BOX.h), { first, per, rows } = this.steps;
     return c < 0 || c >= per || l < 0 || l >= rows ? null : first + l * per + c;
   }
 
-  // m: { bank, title, bpm, wave: { buffer, line, from, to, id } | null, empty: [lines], slices, sel, heads: [seconds],
+  // m: { bank, title, bpm, wave: { buffer, line, from, to, id } | null, empty: [lines], slices, sel, heads: [seconds], trim: [start, end] of a drum as parts of the whole,
   //      zoom, events, quant, swing, len, beat, status, foot, message }
   draw(m) {
-    const { g, w, h } = this, r = (c, x, y, a, b) => { g.fillStyle = c; g.fillRect(Math.round(x), y, a, b); };
+    const { g, w, h } = this, { bg: BG, ink: INK, mid: MID, dim: DIM } = this.colors, r = (c, x, y, a, b) => { g.fillStyle = c; g.fillRect(Math.round(x), y, a, b); };
     r(BG, 0, 0, w, h);
 
     // Top line: mode, name, tempo
@@ -149,7 +151,7 @@ export class Lcd {
       if (m.slices && b > a) r(INK, a, top, Math.round(b) - Math.round(a), H);
       for (let i = 0; i < w; i++) {
         const inside = i >= Math.round(a) && i < Math.round(b), y0 = midY - Math.round(this.cols[i * 2 + 1] * half), y1 = midY - Math.round(this.cols[i * 2] * half);
-        g.fillStyle = m.slices ? inside ? BG : MID : INK;
+        g.fillStyle = m.slices ? inside ? BG : MID : m.trim && (i < m.trim[0] * w || i >= m.trim[1] * w) ? DIM : INK;
         g.fillRect(i, y0, 1, y1 - y0 + 1);
       }
       if (m.slices) {
@@ -166,6 +168,11 @@ export class Lcd {
           r(INK, A, top - 2, 1, H + 2); r(INK, A - 5, top - 2, 6, 5);
           r(INK, B - 1, top, 1, H + 2); r(INK, B - 1, top + H - 3, 6, 5);
         }
+      }
+      if (m.trim) { // a drum's ends, with the flags turned inward so they never leave the screen
+        const A = Math.round(m.trim[0] * w), B = Math.max(A + 2, Math.round(m.trim[1] * w));
+        r(INK, A, top - 2, 1, H + 2); r(INK, A, top - 2, 6, 5);
+        r(INK, B - 1, top, 1, H + 2); r(INK, B - 6, top + H - 3, 6, 5);
       }
       for (const p of m.heads) {
         const X = Math.round(x(p));

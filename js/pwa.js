@@ -11,7 +11,7 @@ async function apply(reg) {
   reg.waiting.postMessage('update');
 }
 // Nothing playing, nothing waiting in a sheet, and nothing to undo: a reload would lose none of it.
-const idle = () => !app.transport?.playing && !app.history.length && $('#sheet').hidden && $('#projects').hidden;
+const idle = () => !app.transport?.playing && !app.history.length && ['#sheet', '#projects', '#get', '#settings'].every(s => $(s).hidden);
 
 if ('serviceWorker' in navigator) {
   let reg = null, hiddenAt = 0;

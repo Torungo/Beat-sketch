@@ -6,7 +6,7 @@ import { songSeconds } from './export.js';
 import { clock } from './loopui.js';
 import { $, toggle } from './ui.js';
 
-const { state, transport: tr } = app, canvas = $('#lcd canvas');
+const { state, transport: tr } = app, canvas = $('#touch');
 app.loopsOn = false;
 app.songCursor = null; // a step picked on the screen. New steps go after it and Play starts from it.
 let copying = false, pages = { pads: 'pad', loops: 'loops' };
@@ -130,7 +130,7 @@ app.songView = () => {
 
 // Pad look in LOOPS mode
 app.loopLook = i => app.punchOn() ? { name: PUNCH[i].name, empty: false, sel: false, next: false } : ({
-  name: used(i) ? `${KITS[state.loops[i].kit].name}\n${state.loops[i].bars} bar${state.loops[i].bars > 1 ? 's' : ''}` : '',
+  icon: used(i) ? state.loops[i].kit : null, name: used(i) ? `${state.loops[i].bars} bar${state.loops[i].bars > 1 ? 's' : ''}` : '',
   empty: !used(i), sel: state.cur === i, next: tr.playing && tr.queue === i,
 });
 
