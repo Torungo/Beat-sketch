@@ -14,13 +14,14 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
-<script>try { document.documentElement.style.cssText = localStorage.getItem('beat-sketch-look') || ''; } catch {}</script>
+<script>try { document.documentElement.style.cssText = localStorage.getItem('beat-sketch-look') || ''; document.documentElement.dataset.skin = localStorage.getItem('beat-sketch-skin') || ''; } catch {}</script>
 <script type="module" src="js/main.js"></script>
 </head>
 <body>
 <div id="edge"></div>
 <main id="app">
   <section id="bezel" aria-label="Screen">
+    <div id="brand"></div>
     <div id="lcd"><div id="touch"><canvas></canvas></div><button id="zoom" hidden></button></div>
   </section>
 
@@ -152,6 +153,7 @@
   <div role="dialog" aria-modal="true" aria-label="Settings">
     <header><h1 id="stitle">Settings</h1><button id="sdone2">Done</button></header>
     <div id="smain">
+    <h2>Skin</h2><button id="sskin" aria-label="Torungo skin"></button>
     <h2>Device color</h2><div class="swatches" id="sbody" role="radiogroup" aria-label="Device color"></div>
     <h2>Screen color</h2><div class="swatches" id="sscreen" role="radiogroup" aria-label="Screen color"></div>
     <h2>New projects start with</h2>

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 
 const root = new URL('../', import.meta.url);
 const list = d => readdirSync(new URL(d, root)).filter(f => !f.startsWith('.')).sort().map(f => d + f);
-const files = ['index.html', 'style.css', 'manifest.webmanifest', ...list('js/'), ...list('icons/'), ...['acoustic', 'latin'].flatMap(k => list(`sounds/${k}/`)).filter(f => f.endsWith('.wav'))];
+const files = ['index.html', 'style.css', 'manifest.webmanifest', ...list('js/'), ...list('icons/'), ...list('skins/'), ...['acoustic', 'latin'].flatMap(k => list(`sounds/${k}/`)).filter(f => f.endsWith('.wav'))];
 const sw = readFileSync(new URL('sw.js', root), 'utf8');
 const hash = createHash('sha256');
 for (const f of files) hash.update(f).update(readFileSync(new URL(f, root)));

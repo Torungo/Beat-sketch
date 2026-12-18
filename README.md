@@ -5,13 +5,14 @@ A pocket drum machine and sample chopper for iPhone. Plain HTML, CSS and JavaScr
 ## Using it
 
 - **DRUMS / CHOP / LOOPS** changes what the pads do. Playback keeps running.
-- **Kit** (in DRUMS) has three kits: a drum machine, an acoustic hip-hop set and Latin percussion (recordings are all CC0: see the `CREDITS.md` files in `sounds/`). They share one pad layout, so your patterns carry over. Each loop keeps its own kit, so a song can move between them. Hold a kit to take only the selected pad's sound from it, so a loop can mix kits.
+- **Kit** (in DRUMS) has three kits: a drum machine, an acoustic hip-hop set and, under the Torungo logo, Latin percussion (recordings are all CC0: see the `CREDITS.md` files in `sounds/`). They share one pad layout, so your patterns carry over. Each loop keeps its own kit, so a song can move between them. Hold a kit to take only the selected pad's sound from it, so a loop can mix kits.
 - **LOOPS** turns the pads into 16 loops that share the same drums, chops and tempo. Tap one to switch; while playing, it changes at the end of the current loop. Record fills the loop shown at the bottom right of the screen (L1, L2 and so on).
 - **Song** (in LOOPS) chains loops: tap pads in the order they should play. Tap a step on the screen to pick it, then add after it, remove it, or play from it. **Play runs** chooses between the song and a single loop.
 - **Mix** (in LOOPS) balances drums against chops (tap one to mute it), makes the chops duck under the kick, and raises the loudness of the whole track into the limiter. All of it ends up in exports.
 - **Sample** loads an audio file and cuts it up: 16 equal slices, at the hits, or by tapping any pad while it plays (tap the waveform to jump ahead).
 - **Pad** sets volume, pitch, reverse and one-shot or hold for the selected pad. Pitch also changes speed, like a classic sampler.
 - **Shorter drums**: in DRUMS, drag the ends of the waveform, or use Length on the Kit page. Tap the waveform to hear it, double-tap to get the whole sound back. Each kit keeps its own cuts.
+- **The Torungo skin** is the first choice in Settings. The drawing and the logos in `skins/` are Torungo's own artwork and not free to reuse.
 - **Settings** (the sliders icon) changes the color of the device and of the screen, the tempo and kit that new projects start with, and vibration.
 - **Waveform**: in CHOP, drag near the start or end of the selected slice to move it. Tap a slice to select it. Zoom is at the top right of the screen.
 - A chop stops when another chop starts, unless they are pressed together. Drums never cut chops.

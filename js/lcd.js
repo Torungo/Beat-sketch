@@ -41,7 +41,8 @@ export class Lcd {
     this.setColors({ bg: '#1b2aa8', ink: '#eef3ff', mid: '#93a0f2', dim: '#4756d0' });
     this.fit();
   }
-  setColors(c) { this.colors = c; }
+  // wave: the waveform of a drum, of the selected slice and of the other slices, when they aren't the usual colors
+  setColors(c) { this.colors = { wave: [c.ink, c.bg, c.mid], ...c }; }
   fit() {
     const box = this.canvas.closest('#lcd'), DOT = Math.max(2, Math.round(box.clientWidth / 180)), w = Math.floor(box.clientWidth / DOT), h = Math.floor(box.clientHeight / DOT);
     if (w === this.w && h === this.h && DOT === this.dot || w < 40 || h < 40) return;
@@ -70,7 +71,7 @@ export class Lcd {
   // m: { bank, title, bpm, wave: { buffer, line, from, to, id } | null, empty: [lines], slices, sel, heads: [seconds], trim: [start, end] of a drum as parts of the whole,
   //      zoom, events, quant, swing, len, beat, status, foot, message }
   draw(m) {
-    const { g, w, h } = this, { bg: BG, ink: INK, mid: MID, dim: DIM } = this.colors, r = (c, x, y, a, b) => { g.fillStyle = c; g.fillRect(Math.round(x), y, a, b); };
+    const { g, w, h } = this, { bg: BG, ink: INK, mid: MID, dim: DIM, wave } = this.colors, r = (c, x, y, a, b) => { g.fillStyle = c; g.fillRect(Math.round(x), y, a, b); };
     r(BG, 0, 0, w, h);
 
     // Top line: mode, name, tempo
@@ -159,7 +160,7 @@ export class Lcd {
       if (m.slices && b > a) r(INK, a, top, Math.round(b) - Math.round(a), H);
       for (let i = 0; i < w; i++) {
         const inside = i >= Math.round(a) && i < Math.round(b), y0 = midY - Math.round(this.cols[i * 2 + 1] * half), y1 = midY - Math.round(this.cols[i * 2] * half);
-        g.fillStyle = m.slices ? inside ? BG : MID : m.trim && (i < m.trim[0] * w || i >= m.trim[1] * w) ? DIM : INK;
+        g.fillStyle = m.slices ? wave[inside ? 1 : 2] : m.trim && (i < m.trim[0] * w || i >= m.trim[1] * w) ? DIM : wave[0];
         g.fillRect(i, y0, 1, y1 - y0 + 1);
       }
       if (m.slices) {

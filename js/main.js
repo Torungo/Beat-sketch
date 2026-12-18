@@ -29,6 +29,7 @@ const padEls = Array.from({ length: 16 }, (_, i) => {
   b.className = 'pad'; b.dataset.pad = i;
   b.innerHTML = `<span class="num">${i + 1}</span><span class="ico"></span><span class="name"></span>`;
   b.dataset.key = KEYS[i].toUpperCase();
+  b.style.setProperty('--c', i % 4); b.style.setProperty('--r', i >> 2); // where it is, for skins with a drawing across the pads
   $('#pads').append(b);
   surface(b);
   return b;
