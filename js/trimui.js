@@ -5,11 +5,12 @@ import { notches } from './haptics.js';
 import { $, slider } from './ui.js';
 
 const { state, engine } = app, screen = $('#touch'), MIN = 0.015; // seconds
+const kit = () => app.kitOf(state.sel[0]);
 const pad = () => state.pads[0][state.sel[0]];
-const full = () => engine.sound(state.kit, state.sel[0]).buffer.duration;
-const cut = () => pad().cut[state.kit] ?? [0, 1];
+const full = () => engine.sound(kit(), state.sel[0]).buffer.duration;
+const cut = () => pad().cut[kit()] ?? [0, 1];
 const r4 = v => Math.round(v * 1e4) / 1e4;
-function setCut(a, b) { a = r4(a); b = r4(b); if (a <= 0 && b >= 1) delete pad().cut[state.kit]; else pad().cut[state.kit] = [a, b]; }
+function setCut(a, b) { a = r4(a); b = r4(b); if (a <= 0 && b >= 1) delete pad().cut[kit()]; else pad().cut[kit()] = [a, b]; }
 
 // Hear it, unless the beat is playing it anyway. After moving the end, only the last moment.
 function preview(end) {
@@ -52,14 +53,14 @@ for (const type of ['pointerup', 'pointercancel']) screen.addEventListener(type,
   if (was.moved) { app.changed(); if (type === 'pointerup') preview(was.i === 1); return; }
   if (type === 'pointercancel') return;
   // A tap plays it, two quick taps bring back the whole sound.
-  if (e.timeStamp - tapped < 350 && pad().cut[state.kit]) { app.edit(null, () => setCut(0, 1), 'drum length'); app.say('Whole sound again'); tapped = -1e9; } else tapped = e.timeStamp;
+  if (e.timeStamp - tapped < 350 && pad().cut[kit()]) { app.edit(null, () => setCut(0, 1), 'drum length'); app.say('Whole sound again'); tapped = -1e9; } else tapped = e.timeStamp;
   preview(false);
 });
 
 const draw = slider($('#klen'), {
   label: 'Length of the selected drum', min: 2, max: 100, travel: 200, reset: 100,
   get: () => Math.max(2, Math.round((cut()[1] - cut()[0]) * 100)), text: v => v >= 100 ? 'Full' : ((cut()[1] - cut()[0]) * full()).toFixed(2) + ' s',
-  set: v => app.edit('cut' + state.kit + '.' + state.sel[0], () => {
+  set: v => app.edit('cut' + kit() + '.' + state.sel[0], () => {
     const [a] = cut(), n = Math.max(v / 100, Math.min(1, MIN / full()));
     if (a + n > 1) setCut(1 - n, 1); else setCut(a, a + n);
   }, 'drum length'),

@@ -12,10 +12,11 @@ export const fresh = () => ({
   bank: 0, sel: [12, 0], zoom: false,
   pads: [Array.from({ length: 16 }, () => ({ ...pad(), cut: {} })), // cut: see trimui.js
      Array.from({ length: 16 }, () => ({ ...pad(), s: null, e: null }))],
-  loops: Array.from({ length: LOOPS }, () => ({ bars: 2, kit: 0, events: [] })),
+  loops: Array.from({ length: LOOPS }, () => ({ bars: 2, kit: 0, mix: {}, events: [] })), // mix: pads that take their sound from another kit, { pad: kit }
   cur: 0, // the loop being heard and edited
   song: [], songOn: false, // loop numbers in playing order, and whether Play runs them
-  track: { ...filter(), ...sends(), lt: 0, la: 45, lw: 25 }, // lo-fi: type, amount, wobble
+  track: { ...filter(), ...sends(), lt: 0, la: 45, lw: 25, // lo-fi: type, amount, wobble
+    vd: 100, vc: 100, md: false, mc: false, duck: 0, loud: 0 }, // Mix page: drums and chops, level and mute
   fx: { et: 2, ef: 45, rs: 1, rd: 35 }, // shared: echo time and repeats, reverb space and darkness
   scale: 0, octave: 0, // for playing sounds as notes
 });
@@ -24,7 +25,7 @@ export const fresh = () => ({
 export function upgrade(project) {
   const f = fresh(), out = {};
   for (const k of Object.keys(f)) out[k] = project[k] ?? f[k];
-  if (!project.loops && project.events) out.loops[0] = { bars: project.bars ?? 2, events: project.events };
+  if (!project.loops && project.events) out.loops[0] = { ...f.loops[0], bars: project.bars ?? 2, events: project.events };
   out.loops = f.loops.map((l, i) => ({ ...l, kit: project.kit ?? 0, ...out.loops[i] }));
   out.pads = f.pads.map((bank, b) => bank.map((p, i) => ({ ...p, ...project.pads?.[b]?.[i] })));
   out.quant = f.quant.map((q, i) => out.quant[i] ?? q);
@@ -32,8 +33,8 @@ export function upgrade(project) {
   return out;
 }
 
-// state.bars, state.kit and state.events always mean the current loop. Not enumerable, so they are never saved twice.
-const current = s => Object.defineProperties(s, Object.fromEntries(['bars', 'kit', 'events'].map(k => [k, {
+// state.bars, kit, mix and events always mean the current loop. Not enumerable, so they are never saved twice.
+const current = s => Object.defineProperties(s, Object.fromEntries(['bars', 'kit', 'mix', 'events'].map(k => [k, {
   get() { return this.loops[this.cur][k]; }, set(v) { this.loops[this.cur][k] = v; },
 }])));
 
@@ -52,7 +53,7 @@ export const app = {
   listeners: [],
 
   plain() { // the state without per-pass playback marks
-    return { ...this.state, loops: this.state.loops.map(l => ({ bars: l.bars, kit: l.kit, events: l.events.map(hit) })) };
+    return { ...this.state, loops: this.state.loops.map(l => ({ bars: l.bars, kit: l.kit, mix: { ...l.mix }, events: l.events.map(hit) })) };
   },
   snapshot(label) {
     const s = this.plain();
@@ -108,11 +109,14 @@ export const app = {
     document.getElementById('live').textContent = text;
   },
 
+  // Which kit a drum pad plays from in a loop
+  kitOf(i, loop = this.state) { return loop.mix?.[i] ?? loop.kit; },
+
   // Everything the engine needs to sound a pad, or null when the pad is empty.
-  spec(bank, i, kit = this.state.kit, { n = 0, v = 1 } = {}) {
+  spec(bank, i, kit = this.kitOf(i), { n = 0, v = 1 } = {}) {
     const { reversed } = this;
     const p = this.state.pads[bank][i], rate = 2 ** ((p.pitch + n) / 12), gain = (p.vol / 100) ** 1.6 * v;
-    const base = { bank, pad: i, rate, gain, hold: undefined, rev: p.rev, ea: p.ea, ra: p.ra, filter: p.ft ? { ft: p.ft, fc: p.fc, fr: p.fr } : null };
+    const base = { bank, pad: i, v, rate, gain, hold: undefined, rev: p.rev, ea: p.ea, ra: p.ra, filter: p.ft ? { ft: p.ft, fc: p.fc, fr: p.fr } : null };
     if (bank === 0) {
       const { buffer } = this.engine.sound(kit, i), d = buffer.duration, [a, b] = p.cut?.[kit] ?? [0, 1], at = a * d, len = (b - a) * d;
       const fade = p.rev ? FADE : a > 0 || b < 1 ? [a > 0 ? 0.002 : 0, b < 1 ? 0.012 : 0] : null; // an uncut start keeps its attack
@@ -140,7 +144,7 @@ export const app = {
       for (const b of [0, 1]) app.state.pads[b].forEach((p, i) => {
         for (const k of b ? [0] : KITS.keys()) {
           if (!p.rev) this.map.delete(b ? 'c' + i : 'd' + k + '.' + i);
-          else if (b || app.state.loops.some(l => l.kit === k)) app.spec(b, i, k);
+          else if (b || app.state.loops.some(l => app.kitOf(i, l) === k)) app.spec(b, i, k);
         }
       });
     },

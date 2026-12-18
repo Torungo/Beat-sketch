@@ -31,7 +31,7 @@ app.loopPad = i => {
 function pick(i) {
   state.songOn = false;
   // An unused loop takes the length and kit of the one you came from
-  if (!used(i) && !state.song.includes(i)) Object.assign(state.loops[i], { bars: state.bars, kit: state.kit });
+  if (!used(i) && !state.song.includes(i)) Object.assign(state.loops[i], { bars: state.bars, kit: state.kit, mix: { ...state.mix } });
   if (tr.playing) {
     tr.pick(i);
     app.say(tr.queue === i ? `Loop ${i + 1} is next` : `Loop ${i + 1}`);
@@ -108,7 +108,7 @@ canvas.addEventListener('pointerup', e => {
   if (f?.id !== e.pointerId) return;
   finger = null;
   const box = canvas.getBoundingClientRect();
-  if (!app.loopsOn || Math.hypot(e.clientX - f.x, e.clientY - f.y) > 15) return;
+  if (!app.loopsOn || app.page === 'mix' || Math.hypot(e.clientX - f.x, e.clientY - f.y) > 15) return;
   const i = app.lcd.stepAt(e.clientX - box.left, e.clientY - box.top);
   if (i === null || i >= state.song.length) { app.songCursor = null; app.changed(false); return; }
   app.songCursor = app.songCursor === i ? null : i;
@@ -118,7 +118,7 @@ canvas.addEventListener('pointerup', e => {
 
 // What the screen shows in this mode
 app.songView = () => {
-  if (!app.loopsOn || app.punchOn()) return null;
+  if (!app.loopsOn || app.punchOn() || app.page === 'mix') return null;
   const n = state.song.length, seg = tr.playing && tr.heard() >= 0 ? tr.heardSeg() : null, hits = state.events.length;
   return {
     steps: state.song, cursor: app.songCursor, at: seg && seg.pos < n ? seg.pos : null, part: seg ? tr.heard() / seg.len : 0,

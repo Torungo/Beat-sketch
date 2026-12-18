@@ -118,6 +118,14 @@ export class Lcd {
     } else if (m.song) {
       this.steps = null;
       m.song.empty.forEach((s, i) => { g.fillStyle = i ? MID : INK; drawText(g, s, Math.round((w - textWidth(s)) / 2), Math.round(top + H / 2 - 9 + i * 11)); });
+    } else if (m.mix) {
+      const rh = Math.floor(H / 3), x0 = 34, n = Math.floor((w - x0) / 4);
+      m.mix.rows.forEach(([name, v, peak, off], i) => {
+        const y = top + i * rh + 1, bh = rh - 5, on = Math.round(v * n), p = Math.min(n - 1, Math.round(peak * n));
+        g.fillStyle = off ? MID : INK; drawText(g, name, 0, y + Math.round((bh - 7) / 2));
+        for (let k = 0; k < n; k++) r(k < on || peak > 0 && k === p ? INK : DIM, x0 + k * 4, y, 3, bh);
+        if (off) { const s = 'Muted', X = x0 + Math.round((w - x0 - textWidth(s)) / 2); r(BG, X - 3, y, textWidth(s) + 6, bh); g.fillStyle = INK; drawText(g, s, X, y + Math.round((bh - 7) / 2)); }
+      });
     } else if (m.roll) {
       const { notes } = m.roll, lo = Math.min(0, ...notes.map(q => q.n)), hi = Math.max(lo + 12, ...notes.map(q => q.n)), rows = hi - lo + 1, nh = Math.max(2, Math.floor(H / rows));
       const y = n => top + Math.round((hi - n) / rows * (H - nh));

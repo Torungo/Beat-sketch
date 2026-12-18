@@ -46,7 +46,8 @@ export function makeFx(ctx, bus, pre, post, clip) {
 
   // Built the first time something is sent to them, and again when their tails are silenced
   let echo = null, verb = null, now = null;
-  const sendE = gain(1), sendR = gain(1), trackE = gain(0, sendE), trackR = gain(0, sendR);
+  const sendE = gain(1), sendR = gain(1), bankE = [gain(1, sendE), gain(1, sendE)], bankR = [gain(1, sendR), gain(1, sendR)], // drums, chops
+    trackE = gain(0, sendE), trackR = gain(0, sendR);
   bus.connect(trackE); bus.connect(trackR);
   const needE = () => {
     if (echo) return;
@@ -94,10 +95,11 @@ export function makeFx(ctx, bus, pre, post, clip) {
     },
     send(from, p) { // a voice's own echo and reverb
       const out = [];
-      if (p.ea) { needE(); const g = gain(amount(p.ea), sendE); from.connect(g); out.push(g); }
-      if (p.ra) { needR(); const g = gain(amount(p.ra), sendR); from.connect(g); out.push(g); }
+      if (p.ea) { needE(); const g = gain(amount(p.ea), bankE[p.bank ? 1 : 0]); from.connect(g); out.push(g); }
+      if (p.ra) { needR(); const g = gain(amount(p.ra), bankR[p.bank ? 1 : 0]); from.connect(g); out.push(g); }
       return out;
     },
+    bankLevels(v, smooth) { v.forEach((x, i) => { set(bankE[i].gain, x, smooth); set(bankR[i].gain, x, smooth); }); },
     load: () => ctx.audioWorklet ? ctx.audioWorklet.addModule(new URL('fxworklet.js', import.meta.url)).then(() => true, () => false) : Promise.resolve(false),
     get armed() { return !!node; },
     arm(track, events = []) { // after load() has said yes

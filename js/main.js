@@ -19,7 +19,7 @@ app.engine = new Engine(s => {
 });
 const engine = app.engine, lcd = new Lcd($('#lcd canvas'));
 applyLook(lcd);
-const drum = i => KITS[state.kit].sounds[i];
+const drum = i => KITS[app.kitOf(i)].sounds[i];
 
 // ---------- Pads
 
@@ -49,6 +49,7 @@ function padDown(id, i, time) {
   const spec = app.spec(bank, i, undefined, { n });
   if (!spec) { state.sel[bank] = i; app.changed(false); app.say(app.sample ? 'Empty: slide on the screen' : 'Load a sample first', 3000); return; }
   const voice = engine.play({ ...spec, when: 0 }); // sound first, screen after
+  if (app.waiting) { app.startOnHit(time); time += engine.latency(); } // this hit is beat 1
   const group = {}, event = app.transport?.record(bank, i, time, group, n) ?? null;
   held.set(id, { bank, i, key, voice, event, roll: state.pads[bank][i].rep ? roll(bank, i, time, voice, group, n, key) : null });
   flash(key ?? i, performance.now() + 110);
@@ -119,11 +120,19 @@ pads.addEventListener('click', e => {
 // Keys for trying it on a computer
 const modal = () => ['#sheet', '#projects', '#get', '#settings'].some(s => !$(s).hidden);
 addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !modal() && 'zy'.includes(e.key.toLowerCase()) && e.key.length === 1) { // undo, redo
+    e.preventDefault(); app.finishTap?.();
+    if (e.shiftKey || e.key.toLowerCase() === 'y') app.redo(); else app.undo();
+    return;
+  }
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input:not(.tick, .tickswitch)') || modal()) return;
   const i = KEYS.indexOf(e.key.toLowerCase());
   if (i >= 0 && e.key.length === 1) padDown('k' + i, i, engine.timeOf(e));
   else if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); app.playStop?.(); }
+  else if (e.key === 'Enter' && !e.target.closest?.('button')) { e.preventDefault(); app.record?.(); }
 });
+// After a mouse click, the space bar goes back to play and stop instead of pressing that button again.
+$('#app').addEventListener('click', e => { if (e.detail > 0) e.target.closest('button')?.blur(); });
 addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if (i >= 0) padUp('k' + i, engine.timeOf(e)); });
 
 // ---------- Keep iOS gestures off the instrument
@@ -131,7 +140,7 @@ addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if
 const tickable = e => e.target.classList?.contains('tick'); // iOS must see these touches to its end: see haptics.js
 document.addEventListener('touchstart', e => { if (e.target.closest?.('#pads, #touch, .fader') && !tickable(e)) e.preventDefault(); }, { passive: false });
 for (const t of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart', 'dragstart'])
-  document.addEventListener(t, e => { if (!(t === 'touchmove' ? tickable(e) || e.target.closest?.('#plist') : e.target.closest?.('input:not(.tick)'))) e.preventDefault(); }, { passive: false });
+  document.addEventListener(t, e => { if (!(t === 'touchmove' ? tickable(e) || e.target.closest?.('.scroll') : e.target.closest?.('input:not(.tick)'))) e.preventDefault(); }, { passive: false });
 
 // ---------- Mode switch and pages
 
@@ -160,17 +169,33 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button')
 for (const el of document.querySelectorAll('[data-kit]')) {
   el.innerHTML = KITS[el.dataset.kit].icon; el.setAttribute('aria-label', KITS[el.dataset.kit].name + ' kit');
 }
-for (const el of document.querySelectorAll('[data-kit]')) el.addEventListener('click', async () => {
-  const k = +el.dataset.kit;
-  if (k === state.kit && await engine.ready[k]) return;
+// Tap a kit for all 16 pads. Hold it to give only the selected pad its sound from there.
+let kitTimer = 0, kitHeld = false;
+for (const el of document.querySelectorAll('[data-kit]')) {
+  el.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    kitHeld = false; clearTimeout(kitTimer);
+    kitTimer = setTimeout(() => { kitHeld = true; pickKit(+el.dataset.kit, state.sel[0]); }, 420);
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, () => clearTimeout(kitTimer));
+  el.addEventListener('click', () => { if (kitHeld) kitHeld = false; else pickKit(+el.dataset.kit, null); });
+}
+async function pickKit(k, pad) {
   if (!await engine.ready[k]) { // try again: the first opening may have lost its connection
     if (!await (engine.ready[k] = engine.load(k))) { app.say("Couldn't load that kit", 4000); return; }
   }
-  if (k === state.kit) { app.changed(false); return; }
-  app.edit(null, () => { state.kit = k; }, 'kit change');
-  app.say(`New kit for loop ${state.cur + 1}`);
-});
-app.listeners.push(() => { for (const el of document.querySelectorAll('[data-kit]')) toggle(el, +el.dataset.kit === state.kit); });
+  if (pad !== null) {
+    if (app.kitOf(pad) !== k) app.edit(null, () => { state.mix = { ...state.mix, [pad]: k }; if (k === state.kit) delete state.mix[pad]; }, 'sound swap');
+    app.say(`Only pad ${pad + 1} from this kit`, 3000);
+    if (!app.transport.playing) engine.play({ ...app.spec(0, pad), when: 0 });
+    return;
+  }
+  const mixed = Object.keys(state.mix).length > 0;
+  if (k === state.kit && !mixed) { app.changed(false); return; }
+  app.edit(null, () => { state.kit = k; state.mix = {}; }, 'kit change');
+  app.say(mixed ? 'All 16 pads from this kit' : `New kit for loop ${state.cur + 1}`);
+}
+app.listeners.push(() => { for (const el of document.querySelectorAll('[data-kit]')) { const k = +el.dataset.kit; toggle(el, k === state.kit); el.classList.toggle('one', k !== state.kit && app.kitOf(state.sel[0]) === k); } });
 
 // ---------- Pad page
 
@@ -201,7 +226,7 @@ app.listeners.push(() => {
   for (const x of document.querySelectorAll('#bank button')) x.setAttribute('aria-checked', +x.dataset.bank === shown());
   for (const x of document.querySelectorAll('#tabs button')) {
     x.setAttribute('aria-selected', x.dataset.page === app.tabOf(app.page));
-    x.hidden = app.loopsOn ? !['loops', 'song', 'filter', 'file'].includes(x.dataset.page) : ['loops', 'song'].includes(x.dataset.page) || x.dataset.page === (b ? 'kit' : 'sample');
+    x.hidden = app.loopsOn ? !['loops', 'song', 'mix', 'filter', 'file'].includes(x.dataset.page) : ['loops', 'song', 'mix'].includes(x.dataset.page) || x.dataset.page === (b ? 'kit' : 'sample');
   }
   for (const x of document.querySelectorAll('#panel .page')) x.hidden = x.dataset.page !== app.page;
   const cells = steps() ? app.stepCells() : null;
@@ -252,7 +277,7 @@ app.clearFlashes = () => { flashes.length = 0; };
 
 function waveView() {
   const { bank } = state, i = state.sel[bank];
-  if (bank === 0) { const { buffer, line } = engine.sound(state.kit, i); return { buffer, line, from: 0, to: buffer.duration, id: 'kit' + state.kit + '.' + i }; }
+  if (bank === 0) { const k = app.kitOf(i), { buffer, line } = engine.sound(k, i); return { buffer, line, from: 0, to: buffer.duration, id: 'kit' + k + '.' + i }; }
   if (!app.sample) return null;
   const { buffer, line, id } = app.sample, [from, to] = app.view ? app.view() : [0, buffer.duration];
   return { buffer, line, from, to, id };
@@ -289,30 +314,31 @@ function frame() {
   const b = state.bank, i = state.sel[b], p = state.pads[b][i], len = state.bars * 4;
   const beat = tr?.playing ? tr.heard() : null;
   if (steps()) { const n = app.stepNow(beat); padEls.forEach((el, k) => el.classList.toggle('now', k === n)); }
-  const fv = app.filterView?.(), sv = app.songView?.(), gv = app.gridView?.(), kv = app.rollView?.(), info = sv ?? fv ?? gv ?? kv;
+  const fv = app.filterView?.(), sv = app.songView?.(), gv = app.gridView?.(), kv = app.rollView?.(), mv = app.mixView?.(), info = sv ?? fv ?? gv ?? kv ?? mv;
   lcd.draw({
-    loops: app.loopsOn, filter: fv, song: sv, grid: gv, roll: kv,
+    loops: app.loopsOn, filter: fv, song: sv, grid: gv, roll: kv, mix: mv,
     bank: b, sel: i, bpm: state.bpm,
     title: info ? info.title : b === 0 ? drum(i).name : app.sample ? app.sample.name : 'No sample',
     wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Insert to add one'],
     slices: b ? state.pads[1] : null, trim: app.drumCut(), heads: heads(now),
     zoom: b && app.sample ? state.zoom ? 'All' : 'Zoom' : null,
     events: state.events, quant: state.quant, swing: state.swing, len, beat,
-    icon: tr?.recording ? 'rec' : tr?.playing ? 'play' : 'stop',
+    icon: tr?.recording || app.waiting ? 'rec' : tr?.playing ? 'play' : 'stop',
     status: beat < 0 ? 'In ' + (Math.floor(beat) + 5) : `L${state.cur + 1} ` + `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
-    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? `Kit for loop ${state.cur + 1}` : null) ?? [`Pad ${i + 1}`, !b && p.cut[state.kit] && 'Cut', p.mute && 'Mute', p.vol !== 100 && p.vol + '%', p.pitch && signed(p.pitch) + 'st', p.rev && 'Rev', p.hold && 'Hold', p.rep && 'Rep', p.ft && 'LHM'[p.ft - 1] + 'P', p.ea && 'Echo', p.ra && 'Verb'].filter(Boolean).join(' '),
+    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? 'Hold a kit: one pad' : null) ?? [`Pad ${i + 1}`, !b && p.cut[app.kitOf(i)] && 'Cut', p.mute && 'Mute', p.vol !== 100 && p.vol + '%', p.pitch && signed(p.pitch) + 'st', p.rev && 'Rev', p.hold && 'Hold', p.rep && 'Rep', p.ft && 'LHM'[p.ft - 1] + 'P', p.ea && 'Echo', p.ra && 'Verb'].filter(Boolean).join(' '),
     message: app.message,
   });
 }
 
 app.lcd = lcd;
 await import('./loopui.js');
-await import('./chopui.js');
+const { loadFile } = await import('./chopui.js');
 await import('./trimui.js');
 await import('./stepsui.js');
 await import('./fxui.js');
 await import('./keysui.js');
 await import('./songui.js');
+await import('./mixui.js');
 const { restore } = await import('./save.js');
 await import('./projectsui.js');
 await import('./getui.js');
@@ -320,6 +346,16 @@ await import('./getui.js');
 settingsSheet(app);
 surface($('#touch'), true);
 setHaptics(settings.haptics);
+
+// Drop an audio file anywhere on the window
+addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+addEventListener('drop', e => {
+  const f = e.dataTransfer?.files[0];
+  if (!f) return;
+  e.preventDefault();
+  if (modal() || !app.ready) return;
+  showBank(1); app.page = 'sample'; loadFile(f);
+});
 
 addEventListener('resize', () => { lcd.fit(); app.dirty = true; });
 app.changed(false);

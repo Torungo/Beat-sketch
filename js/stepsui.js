@@ -10,7 +10,7 @@ const { state, engine, transport: tr } = app, canvas = $('#touch');
 let bar = 0, soft = false;
 const SOFT = 0.35;
 
-app.padName = (b, i) => b === 2 ? PUNCH[i].name.replace('\n', ' ') : b ? 'Chop ' + (i + 1) : KITS[state.kit].sounds[i].name;
+app.padName = (b, i) => b === 2 ? PUNCH[i].name.replace('\n', ' ') : b ? 'Chop ' + (i + 1) : KITS[app.kitOf(i)].sounds[i].name;
 app.stepsOn = () => app.page === 'steps' && !app.loopsOn;
 
 const sel = () => state.sel[state.bank];

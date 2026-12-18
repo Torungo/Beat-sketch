@@ -3,6 +3,7 @@ import { app, hit } from './app.js';
 import { GRIDS, Transport, place } from './seq.js';
 import { renderLoop, renderSong, songSeconds } from './export.js';
 import { share } from './share.js';
+import { settings } from './settings.js';
 import { $, slider, toggle } from './ui.js';
 
 const { state, engine } = app;
@@ -11,10 +12,10 @@ export const clock = s => { s = Math.round(s); return Math.floor(s / 60) + ':' +
 const tr = app.transport = new Transport({
   state,
   now: () => engine.now(), latency: () => engine.latency(),
-  hit(e, when, seconds, kit) {
+  hit(e, when, seconds, loop) {
     if (e.b === 2) { app.punchAt(e, when, seconds); return; }
-    // The kit is that of the loop being scheduled, which may not be the one on the screen yet
-    const spec = state.pads[e.b][e.p].mute ? null : app.spec(e.b, e.p, kit, e);
+    // The kits are those of the loop being scheduled, which may not be the one on the screen yet
+    const spec = state.pads[e.b][e.p].mute ? null : app.spec(e.b, e.p, e.b ? 0 : app.kitOf(e.p, loop), e);
     if (!spec) return;
     engine.play({ ...spec, when, hold: state.pads[e.b][e.p].hold ? seconds : undefined });
     app.flashLater({ time: when, bank: e.b, pad: e.p, n: e.n });
@@ -50,21 +51,29 @@ const press = (id, fn) => {
   el.addEventListener('pointerdown', e => { if (e.button > 0) return; el.pressed = true; fn(); });
   el.addEventListener('click', () => { if (!el.pressed) fn(); el.pressed = false; }); // keyboard and VoiceOver
 };
-app.stopAll = () => { app.finishTap?.(); tr.stop(); engine.silence(); app.clearFlashes?.(); };
+app.waiting = false; // Record was pressed and the first pad will start it: see Settings
+const unwait = () => { if (app.waiting) { app.waiting = false; app.messageUntil = 0; } };
+app.startOnHit = time => { unwait(); tr.start(true, 0, { count: false, at: time }); };
+app.stopAll = () => { unwait(); app.finishTap?.(); tr.stop(); engine.silence(); app.clearFlashes?.(); };
 app.playStop = () => tr.playing ? app.stopAll() : play();
 function play() {
-  app.finishTap?.();
+  unwait(); app.finishTap?.();
   if (!tr.playing && app.loopsOn && app.page === 'song' && state.song.length) state.songOn = true; // looking at the song: play the song
   if (!tr.playing) tr.start(false, app.songCursor ?? 0); else if (tr.recording) tr.toggleRecord();
 }
 press('#play', play);
 press('#stop', () => { const again = !tr.playing; app.stopAll(); if (again) engine.graph.fx.quiet(); }); // a second press also cuts echo and reverb tails
-press('#rec', () => {
+const record = app.record = () => {
   app.finishTap?.();
   if (!tr.playing) state.songOn = false; // a fresh recording goes into the loop on the screen
-  tr.toggleRecord();
+  if (!tr.playing && settings.count === 'hit') {
+    if (app.waiting) unwait(); else { app.waiting = true; app.say('Play a pad to start', 1e7); }
+    app.changed(false); return;
+  }
+  tr.toggleRecord(settings.count === 'bar');
   if (tr.recording) app.say(`Recording loop ${state.cur + 1}${state.overdub ? '' : ', one pass'}`);
-});
+};
+press('#rec', record);
 press('#metro', () => { state.metro = !state.metro; app.say(state.metro ? 'Click on while recording' : 'Click off'); app.changed(); });
 // Tap to undo, hold to redo
 {
@@ -144,7 +153,7 @@ async function exportWav(render, label, info, loops) {
     const file = await make();
     if (!file) { app.say('Record something first'); return; }
     app.say('WAV ready');
-    const both = [0, 1].every(b => loops.some(l => l.events.some(e => e.b === b && !state.pads[b][e.p].mute)));
+    const both = !state.track.md && !state.track.mc && [0, 1].every(b => loops.some(l => l.events.some(e => e.b === b && !state.pads[b][e.p].mute)));
     share([file], `${size([file])}, ${info}`, both ? { label: 'Split drums and chops', async run() {
       const files = [await make(0), await make(1)];
       share(files, `${size(files)}. Line both up at the start.`);
@@ -159,7 +168,7 @@ $('#sexport').addEventListener('click', () => {
   else exportWav(renderSong, 'song', clock(s), state.song.map(i => state.loops[i]));
 });
 app.listeners.push(() => {
-  toggle($('#play'), tr.playing); toggle($('#rec'), tr.recording); toggle($('#metro'), state.metro);
+  toggle($('#play'), tr.playing); toggle($('#rec'), tr.recording); $('#rec').classList.toggle('wait', app.waiting); toggle($('#metro'), state.metro);
   drawBpm(); drawSwing();
   for (const id of ['#bars', '#lbars']) $(id + ' .val').textContent = state.bars + (state.bars > 1 ? ' bars' : ' bar');
   $('#quant .val').textContent = GRIDS[state.quant[state.bank]].name;

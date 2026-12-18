@@ -36,6 +36,7 @@
       <button role="tab" data-page="loop">Timing</button>
       <button role="tab" data-page="loops">Loops</button>
       <button role="tab" data-page="song">Song</button>
+      <button role="tab" data-page="mix">Mix</button>
       <button role="tab" data-page="file">File</button>
     </div>
     <button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.8"/><circle cx="9" cy="17" r="2.8"/></svg></button>
@@ -96,6 +97,12 @@
       <button class="cell" id="sclear"><span class="lab">Whole song</span><span class="val">Clear</span></button>
       <button class="cell" id="sexport"><span class="lab">Song as WAV</span><span class="val">Export</span></button>
     </div>
+    <div class="page" data-page="mix">
+      <div class="cell fader" id="mdrums" tabindex="0"><span class="lab">Drums</span><span class="val"></span></div>
+      <div class="cell fader" id="mchops" tabindex="0"><span class="lab">Chops</span><span class="val"></span></div>
+      <div class="cell fader" id="mduck" tabindex="0"><span class="lab">Duck</span><span class="val"></span></div>
+      <div class="cell fader" id="mloud" tabindex="0"><span class="lab">Loudness</span><span class="val"></span></div>
+    </div>
     <div class="page" data-page="file">
       <button class="cell" id="library"><span class="lab">Projects</span><span class="val"></span></button>
       <button class="cell" id="export"><span class="lab">Loop as WAV</span><span class="val">Export</span></button>
@@ -118,7 +125,7 @@
   <div role="dialog" aria-modal="true" aria-label="Projects">
     <header><h1>Projects</h1><button id="pclose">Close</button></header>
     <p id="pnote" role="status"></p>
-    <div id="plist"></div>
+    <div id="plist" class="scroll"></div>
     <footer><button class="key" id="pnew">New project</button><button class="key" id="pbackup">Back up all</button><button class="key" id="prestore">Restore</button></footer>
     <input type="file" id="bfile" hidden>
   </div>
@@ -129,6 +136,7 @@
     <button class="key" id="gfile">Audio file</button>
     <button class="key" id="gmic">Record with the mic</button>
     <button class="key" id="gflip">Flip this loop into a new project</button>
+    <div id="gused" hidden><h2>From your other beats</h2><div id="glist" class="scroll"></div></div>
     <button class="key" id="gclose">Close</button>
     <input type="file" id="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.aif,.aiff,.flac,.caf" hidden>
   </div>
@@ -142,7 +150,8 @@
 </div>
 <div id="settings" hidden>
   <div role="dialog" aria-modal="true" aria-label="Settings">
-    <header><h1>Settings</h1><button id="sdone2">Done</button></header>
+    <header><h1 id="stitle">Settings</h1><button id="sdone2">Done</button></header>
+    <div id="smain">
     <h2>Device color</h2><div class="swatches" id="sbody" role="radiogroup" aria-label="Device color"></div>
     <h2>Screen color</h2><div class="swatches" id="sscreen" role="radiogroup" aria-label="Screen color"></div>
     <h2>New projects start with</h2>
@@ -150,7 +159,35 @@
       <div class="cell fader" id="sbpm" tabindex="0"><span class="lab">Tempo</span><span class="val"></span></div>
       <button class="cell kit" data-newkit="0" aria-label="Electric kit"></button><button class="cell kit" data-newkit="1" aria-label="Acoustic kit"></button><button class="cell kit" data-newkit="2" aria-label="Latin kit"></button>
     </div>
-    <button class="cell" id="svib"><span class="lab">Vibration</span><span class="val"></span></button>
+    <div class="srowcells">
+      <button class="cell" id="scount"><span class="lab">Record starts</span><span class="val"></span></button>
+      <button class="cell" id="svib"><span class="lab">Vibration</span><span class="val"></span></button>
+      <button class="cell" id="shelp"><span class="lab">Hidden moves</span><span class="val">Tips</span></button>
+    </div>
+    </div>
+    <div id="stips" class="scroll" hidden>
+      <h2>Drums</h2>
+      <p>Hold a kit to swap only the selected pad.</p>
+      <p>Drag the ends of the sound on the screen to shorten it. Double-tap for all of it again.</p>
+      <p>Tap Pitch to play a sound as notes.</p>
+      <p>Tap Volume to mute a pad in the loop.</p>
+      <p>Playback has a Repeat mode: hold the pad for hat rolls.</p>
+      <h2>Timing</h2>
+      <p>Open Timing and tap the screen: the pads become 16 steps.</p>
+      <p>Tap BPM in time to set the tempo.</p>
+      <p>Press Record while the loop plays to join in without a count.</p>
+      <h2>Loops and mix</h2>
+      <p>In FX, hold a pad while the beat plays for stutters, tape stops and sweeps.</p>
+      <p>In Mix, Duck makes the chops dip under every kick.</p>
+      <p>In Song, tap a step on the screen to play from there.</p>
+      <h2>Anywhere</h2>
+      <p>Hold Undo to redo.</p>
+      <p>Double-tap a slider to reset it.</p>
+      <p>Press Stop twice to cut echo and reverb tails.</p>
+      <div id="sdesk"><h2>On a computer</h2>
+      <p>Space plays and stops, Enter records, and Ctrl or Cmd with Z undoes.</p>
+      <p>Scroll over a slider to change it. Drop an audio file on the window to load it.</p></div>
+    </div>
   </div>
 </div>
 <div id="turn">Turn your phone upright to play.</div>

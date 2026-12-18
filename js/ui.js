@@ -41,6 +41,13 @@ export function slider(el, opts) {
     if (reset !== undefined && e.timeStamp - lastTap < 350) { lastTap = -1e9; put(reset); } else lastTap = e.timeStamp;
   };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  let turned = 0;
+  el.addEventListener('wheel', e => { // mouse wheel or trackpad on a computer
+    e.preventDefault();
+    turned -= (e.deltaY || e.deltaX) * (e.deltaMode ? 30 : 1) / 12 * Math.max(1, notch / step / 2);
+    const n = Math.trunc(turned);
+    if (n) { turned -= n; put(get() + n * step); }
+  }, { passive: false });
   el.addEventListener('keydown', e => {
     const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
     if (d) { e.preventDefault(); e.stopPropagation(); put(get() + d * step); }

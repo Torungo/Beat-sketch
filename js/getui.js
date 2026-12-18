@@ -1,8 +1,8 @@
 // The "New sample" sheet: a file, the microphone, or a loop you already made.
 import { app } from './app.js';
-import { loadFile } from './chopui.js';
+import { loadFile, loadUsed } from './chopui.js';
 import { renderLoop } from './export.js';
-import { newFrom } from './save.js';
+import { audioOf, newFrom, usedSamples } from './save.js';
 import { $ } from './ui.js';
 import { encodeWav } from './wav.js';
 import { clock } from './loopui.js';
@@ -14,6 +14,22 @@ function open() {
   note.textContent = 'Anything you load is cut into 16 chops, ready to play.';
   $('#gflip').disabled = !state.events.length;
   sheet.hidden = false; $('#app').inert = true; $('#gclose').focus({ preventScroll: true });
+  showUsed();
+}
+// Audio from your other beats, ready to use again
+async function showUsed() {
+  const box = $('#glist');
+  box.replaceChildren(); $('#gused').hidden = true;
+  const list = await usedSamples().catch(() => []);
+  $('#gused').hidden = !list.length;
+  box.replaceChildren(...list.map(u => {
+    const b = document.createElement('button'), name = document.createElement('span'), from = document.createElement('span');
+    b.className = 'srow'; name.className = 'pname'; from.className = 'pinfo';
+    name.textContent = u.name; from.textContent = `${u.from}, ${u.bpm} BPM`;
+    b.append(name, from);
+    b.addEventListener('click', () => { if (busy || mic) return; close(); loadUsed(() => audioOf(u.id), u.chops); });
+    return b;
+  }));
 }
 function close() { if (mic) stop(false); sheet.hidden = true; $('#app').inert = false; app.changed(false); }
 $('#load').addEventListener('click', () => { if (!app.loading) open(); });

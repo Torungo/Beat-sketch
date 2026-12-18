@@ -22,7 +22,10 @@ export function makeGraph(ctx) {
   bus.connect(pre);
   pre.connect(dry).connect(post);
   pre.connect(filt.input); filt.output.connect(wet).connect(post);
-  const fx = makeFx(ctx, bus, pre, post, clip); // echo and reverb return to pre; punch-ins sit between post and clip
+  // Drums and chops each have a level, and the kick can push the chops down for a moment. Loudness drives the limiter.
+  const gain = to => { const g = ctx.createGain(); g.connect(to); return g; };
+  const drive = gain(clip), duck = gain(bus), out = [gain(bus), gain(duck)];
+  const fx = makeFx(ctx, bus, pre, post, drive); // echo and reverb return to pre; punch-ins sit between post and the limiter
   clip.connect(ctx.destination);
   let last = '';
   const setFilter = (f, smooth = true) => {
@@ -34,8 +37,32 @@ export function makeGraph(ctx) {
     if (!smooth) { dry.gain.value = 1 - on; wet.gain.value = on; return; }
     for (const [g, v] of [[dry.gain, 1 - on], [wet.gain, on]]) { g.cancelScheduledValues(t); g.setTargetAtTime(v, t, 0.008); }
   };
-  return { ctx, out: bus, voices: [], setFilter, fx };
+  let mix = null, taps = null;
+  const setMix = ({ bpm, track: t }, smooth = true) => {
+    const key = [bpm, t.vd, t.vc, t.md, t.mc, t.duck, t.loud].join();
+    if (mix?.key === key) return;
+    const was = mix; mix = { key, depth: (t.duck / 100) ** 0.8 * 0.94, back: 60 / bpm * 0.17 };
+    if (was?.depth && !mix.depth) { duck.gain.cancelScheduledValues(ctx.currentTime); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.01); }
+    const levels = [t.md ? 0 : (t.vd / 100) ** 1.6, t.mc ? 0 : (t.vc / 100) ** 1.6];
+    for (const [p, v] of [...out.map((g, i) => [g.gain, levels[i]]), [drive.gain, 10 ** (t.loud * 0.09 / 20)]]) {
+      if (smooth) { p.cancelScheduledValues(ctx.currentTime); p.setTargetAtTime(v, ctx.currentTime, 0.01); } else p.value = v;
+    }
+    fx.bankLevels(levels, smooth);
+  };
+  const kick = (when, v = 1) => {
+    if (!mix?.depth) return;
+    duck.gain.setTargetAtTime(1 - mix.depth * Math.min(1, v), when, 0.004);
+    duck.gain.setTargetAtTime(1, when + 0.03, mix.back);
+  };
+  // Peak of drums, chops and the output over the last moment, for the meters
+  const levels = () => {
+    taps ??= [out[0], duck, clip].map(n => { const a = ctx.createAnalyser(); a.fftSize = 1024; n.connect(a); return a; });
+    const d = new Float32Array(1024);
+    return taps.map((a, k) => { a.getFloatTimeDomainData(d); let p = 0; for (const x of d) p = Math.max(p, Math.abs(x)); return p * (k === 2 ? 1 : 0.8); });
+  };
+  return { ctx, out, voices: [], setFilter, setMix, kick, levels, fx };
 }
+export const KICKS = [12, 13]; // the two kicks of every kit
 
 // Silences a voice at time t with a few milliseconds of fade.
 export function cutVoice(v, t, fade = 0.004) {
@@ -66,7 +93,8 @@ export function startVoice(graph, spec) {
   } else amp.gain.value = spec.gain;
   const filt = spec.filter ? makeFilter(ctx, spec.filter) : null;
   if (filt) { src.connect(filt.input); filt.output.connect(amp); } else src.connect(amp);
-  amp.connect(cut).connect(graph.out);
+  amp.connect(cut).connect(graph.out[spec.bank ? 1 : 0]);
+  if (!spec.bank && KICKS.includes(spec.pad)) graph.kick(when, spec.v);
   const sends = graph.fx.send(cut, spec);
   const v = { ...spec, graph, src, cut, filt, when, end };
   src.start(when, spec.offset, spec.len);
@@ -112,7 +140,7 @@ export class Engine {
     this.ctx = new AC({ latencyHint: 'interactive' });
     this.graph = makeGraph(this.ctx);
     if (this.track) this.graph.setFilter(this.track, false);
-    if (this.state) this.graph.fx.set(this.state, false);
+    if (this.state) { this.graph.setMix(this.state, false); this.graph.fx.set(this.state, false); }
     this.fxReady = null;
     this.clickOut = this.ctx.createGain();
     this.clickOut.connect(this.ctx.destination);
@@ -210,7 +238,7 @@ export class Engine {
   // Filter, echo, reverb and lo-fi settings. want: the punch-in worklet should be standing by.
   setTrack(state, want) {
     this.track = state.track; this.state = state;
-    this.graph.setFilter(state.track); this.graph.fx.set(state);
+    this.graph.setFilter(state.track); this.graph.setMix(state); this.graph.fx.set(state);
     if (want) this.armFx();
   }
   // Resolves to false where the phone can't run the punch-ins.

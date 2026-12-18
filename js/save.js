@@ -14,7 +14,7 @@ export function flush() {
   if (!loaded || !dirty) return queue;
   dirty = false;
   const { sample, project: { id, name } } = app, sid = sample?.id ?? null;
-  const record = { id, name, updated: Date.now(), project: { v: 5, ...app.plain(), sampleId: sid } };
+  const record = { id, name, updated: Date.now(), sampleName: sample?.name ?? null, project: { v: 5, ...app.plain(), sampleId: sid } };
   const save = audio => run('readwrite', s => {
     s.put(record, 'p:' + id); s.put(id, 'current');
     if (audio) s.put(audio, 's:' + sid);
@@ -53,7 +53,7 @@ async function apply(record, audio) {
   const { project } = record;
   const sample = project.sampleId && audio ? await makeSample(audio.id, audio.name, audio.bytes) : null;
   const state = upgrade(project);
-  await Promise.all(state.loops.map(l => app.engine.ready[l.kit])); // so the first hit isn't late
+  await Promise.all(state.loops.flatMap(l => [l.kit, ...Object.values(l.mix ?? {})]).map(k => app.engine.ready[k])); // so the first hit isn't late
   app.showLoops(false); app.songCursor = null;
   Object.assign(app.state, state);
   app.sample = sample; app.history.length = 0; app.lastKey = null;
@@ -147,6 +147,18 @@ export async function newFrom({ name, sample, bytes, bpm, bars }) {
   dirty = true; await flush();
   app.page = 'pad'; app.changed(false);
 }
+// Audio used in other projects, newest first, with the chops made there
+export async function usedSamples() {
+  const out = new Map();
+  for (const p of (await all()).sort((a, b) => b.updated - a.updated)) {
+    const id = p.project.sampleId;
+    if (!id || out.has(id) || id === app.sample?.id) continue;
+    const name = p.sampleName ?? (await get('s:' + id))[0]?.name; // projects last saved by older versions don't say
+    if (name) out.set(id, { id, name, from: p.name, bpm: p.project.bpm, chops: p.project.pads[1].map(({ s, e }) => [s, e]) });
+  }
+  return [...out.values()];
+}
+export const audioOf = async id => (await get('s:' + id))[0];
 export async function rename(id, name) {
   name = name.trim().slice(0, 40);
   if (!name) return;

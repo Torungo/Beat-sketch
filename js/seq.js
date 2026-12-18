@@ -33,7 +33,7 @@ export const mod = (a, n) => ((a % n) + n) % n;
 const LOOKAHEAD = 0.12; // seconds scheduled ahead of the playhead
 
 export class Transport {
-  // io: { now(), latency(), state, hit(event, time, seconds, kit), click(time, accent), beforePass() -> undo entry, onLoop(index), onChange() }
+  // io: { now(), latency(), state, hit(event, time, seconds, loop), click(time, accent), beforePass() -> undo entry, onLoop(index), onChange() }
   // Playback is a row of segments, each one trip through a loop: { at: first beat, len, loop, pos: step in the song or null }.
   constructor(io) {
     this.io = io;
@@ -66,11 +66,12 @@ export class Transport {
     return this.seg(end, s.loop);
   }
 
-  start(record, step = 0) {
+  // count: one bar of clicks before recording. at: when beat 1 is, if it has just been played.
+  start(record, step = 0, { count = true, at } = {}) {
     if (this.playing) return;
-    const st = this.io.state, from = record ? -4 : 0;
+    const st = this.io.state, from = record && count ? -4 : 0;
     this.bpm = st.bpm;
-    this.anchorT = this.io.now() + 0.05; this.anchorB = from; this.sched = from;
+    this.anchorT = at ?? this.io.now() + 0.05; this.anchorB = from; this.sched = from;
     this.queue = this.queuePos = null;
     this.segs = [st.songOn && st.song.length ? this.seg(0, st.song[step % st.song.length], step % st.song.length) : this.seg(0, st.cur)];
     this.playing = true;
@@ -82,8 +83,8 @@ export class Transport {
     this.recording = true; this.recFrom = fromBeat; this.recLen = this.segAt(fromBeat).len;
     this.pass = null; this.cleared.clear(); this.take = [];
   }
-  toggleRecord() {
-    if (!this.playing) this.start(true);
+  toggleRecord(count = true) {
+    if (!this.playing) this.start(true, 0, { count });
     else if (this.recording) { this.recording = false; this.io.onChange(); }
     else { this.arm(this.heardBeat()); this.io.onChange(); }
   }
@@ -123,7 +124,7 @@ export class Transport {
       for (const e of st.loops[seg.loop].events) {
         if (e.live || e.t >= seg.len) continue;
         const b = seg.at + mod(place(e.t, st.quant[e.b], st.swing), seg.len);
-        if (b >= from - 1e-9 && b < upto - 1e-9 && b > (e.skip ?? -1) + 1e-4) due.push([b, e, st.loops[seg.loop].kit]);
+        if (b >= from - 1e-9 && b < upto - 1e-9 && b > (e.skip ?? -1) + 1e-4) due.push([b, e, st.loops[seg.loop]]);
       }
       for (let b = Math.ceil(from - 1e-9); b < upto - 1e-9; b++) if (b < 0 || st.metro && (this.recording || !st.loops[seg.loop].events.length)) {
         const t = this.timeAt(b);
@@ -136,9 +137,9 @@ export class Transport {
       from = end;
     }
     due.sort((a, b) => a[0] - b[0]);
-    for (const [b, e, kit] of due) {
+    for (const [b, e, loop] of due) {
       const t = this.timeAt(b);
-      if (t > now - 0.05) this.io.hit(e, t, e.d * 60 / this.bpm, kit);
+      if (t > now - 0.05) this.io.hit(e, t, e.d * 60 / this.bpm, loop);
     }
   }
 

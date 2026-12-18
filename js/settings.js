@@ -4,7 +4,7 @@ import { canVibrate, setHaptics } from './haptics.js';
 import { $, slider, toggle } from './ui.js';
 
 const KEY = 'beat-sketch-settings', LOOK = 'beat-sketch-look';
-export const settings = { bpm: 90, kit: 0, body: 'Gray', screen: 'Blue', haptics: true };
+export const settings = { bpm: 90, kit: 0, body: 'Gray', screen: 'Blue', haptics: true, count: 'bar' }; // count: what Record does first: 'bar', 'off' or 'hit'
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch {}
 
 // name: body, its lighter top, and whether text on it is light. The default is what style.css has.
@@ -36,6 +36,7 @@ export function applyLook(screen = lcd) {
 
 // ---------- The sheet
 
+if (!['bar', 'off', 'hit'].includes(settings.count)) settings.count = 'bar';
 export function settingsSheet(app) {
   const sheet = $('#settings');
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} draw(); };
@@ -56,15 +57,19 @@ export function settingsSheet(app) {
   const vib = $('#svib');
   vib.hidden = !canVibrate;
   vib.addEventListener('click', () => { settings.haptics = !settings.haptics; setHaptics(settings.haptics); save(); });
+  const COUNT = { bar: ['After 1 bar', 'off'], off: ['Right away', 'hit'], hit: ['On first hit', 'bar'] };
+  $('#scount').addEventListener('click', () => { settings.count = COUNT[settings.count][1]; save(); });
+  const tips = open => { $('#smain').hidden = open; $('#stips').hidden = !open; $('#stitle').textContent = open ? 'Tips' : 'Settings'; $('#sdone2').textContent = open ? 'Back' : 'Done'; };
+  $('#shelp').addEventListener('click', () => tips(true));
   function draw() {
-    drawBpm();
+    drawBpm(); $('#scount .val').textContent = (COUNT[settings.count] ?? COUNT.bar)[0];
     for (const [id, key] of [['#sbody', 'body'], ['#sscreen', 'screen']]) for (const b of $(id).children) b.setAttribute('aria-checked', b.dataset.v === settings[key]);
     for (const b of kits) toggle(b, +b.dataset.newkit === settings.kit);
     toggle(vib, settings.haptics); vib.querySelector('.val').textContent = settings.haptics ? 'On' : 'Off';
   }
   const close = () => { sheet.hidden = true; $('#app').inert = false; document.activeElement?.blur(); };
-  $('#gear').addEventListener('click', () => { draw(); sheet.hidden = false; $('#app').inert = true; $('#sdone2').focus({ preventScroll: true }); });
-  $('#sdone2').addEventListener('click', close);
+  $('#gear').addEventListener('click', () => { draw(); tips(false); sheet.hidden = false; $('#app').inert = true; $('#sdone2').focus({ preventScroll: true }); });
+  $('#sdone2').addEventListener('click', () => { if ($('#stips').hidden) close(); else tips(false); });
   sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
   sheet.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 }

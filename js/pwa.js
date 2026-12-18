@@ -9,6 +9,8 @@ async function apply(reg) {
   if (await app.flush?.() === false) return; // never reload over work that isn't stored
   reloading = true;
   reg.waiting.postMessage('update');
+  // The browser may hold the switch back. Then let it go: a reload later on could come in the middle of playing.
+  setTimeout(() => { reloading = false; if (reg.waiting) app.say('New version: reopen to update', 4000); }, 4000);
 }
 // Nothing playing, nothing waiting in a sheet, and nothing to undo: a reload would lose none of it.
 const idle = () => !app.transport?.playing && !app.history.length && ['#sheet', '#projects', '#get', '#settings'].every(s => $(s).hidden);

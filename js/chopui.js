@@ -40,17 +40,32 @@ export async function loadFile(file) {
     const sample = await makeSample(Date.now().toString(36), file.name.replace(/\.[^.]+$/, ''), await file.arrayBuffer());
     if (sample.buffer.duration < 0.05) throw new Error('empty');
     if (app.project.id !== into) { app.say('Load it again here'); busy = false; return; } // another project was opened meanwhile
-    app.remember('new sample');
-    // Undo can bring back the sample before this one, but not older ones: full songs take a lot of memory.
-    const last = app.history.findLastIndex(h => h.sample && h.sample !== app.sample);
-    app.history.splice(0, last + 1);
-    app.sample = sample;
-    slices().forEach(p => Object.assign(p, { vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ft: 0, fc: 50, fr: 15, ea: 0, ra: 0 }));
-    equal(); state.sel[1] = 0; state.zoom = false;
-    app.say('16 equal slices');
-    app.changed();
+    put(sample);
   } catch { app.say("Can't read that audio file", 4000); }
   busy = false;
+}
+// The same for audio that another project already uses. Its chops come along.
+export async function loadUsed(get, chops) {
+  if (busy) return;
+  finishTap(); busy = true; app.say('Loading...', 60000);
+  const into = app.project.id;
+  try {
+    const { id, name, bytes } = await get(), sample = await makeSample(id, name, bytes);
+    if (app.project.id === into) put(sample, chops);
+  } catch { app.say("Couldn't open that sample", 4000); }
+  busy = false;
+}
+function put(sample, chops) {
+  app.remember('new sample');
+  // Undo can bring back the sample before this one, but not older ones: full songs take a lot of memory.
+  const last = app.history.findLastIndex(h => h.sample && h.sample !== app.sample);
+  app.history.splice(0, last + 1);
+  app.sample = sample;
+  slices().forEach(p => Object.assign(p, { vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ft: 0, fc: 50, fr: 15, ea: 0, ra: 0 }));
+  if (chops) cut(chops.map(([s, e]) => s === null ? undefined : [s, e])); else equal();
+  state.sel[1] = 0; state.zoom = false;
+  app.say(chops ? 'Loaded with its chops' : '16 equal slices');
+  app.changed();
 }
 
 // ---------- Automatic chops
