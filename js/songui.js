@@ -1,5 +1,6 @@
 // LOOPS mode: the pads hold 16 loops, and the screen shows the song made from them.
 import { app } from './app.js';
+import { PUNCH } from './fx.js';
 import { KITS } from './kits.js';
 import { songSeconds } from './export.js';
 import { clock } from './loopui.js';
@@ -100,7 +101,7 @@ $('#sclear').addEventListener('click', () => {
 
 // Tap a step on the screen to pick it, again to let go. While the song plays it also jumps there next.
 let finger = null;
-canvas.addEventListener('pointerdown', e => { if (app.loopsOn && !finger) finger = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerdown', e => { if (app.loopsOn && !app.punchOn() && !finger) finger = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
 canvas.addEventListener('pointercancel', () => { finger = null; });
 canvas.addEventListener('pointerup', e => {
   const f = finger;
@@ -117,7 +118,7 @@ canvas.addEventListener('pointerup', e => {
 
 // What the screen shows in this mode
 app.songView = () => {
-  if (!app.loopsOn) return null;
+  if (!app.loopsOn || app.punchOn()) return null;
   const n = state.song.length, seg = tr.playing && tr.heard() >= 0 ? tr.heardSeg() : null, hits = state.events.length;
   return {
     steps: state.song, cursor: app.songCursor, at: seg && seg.pos < n ? seg.pos : null, part: seg ? tr.heard() / seg.len : 0,
@@ -128,7 +129,7 @@ app.songView = () => {
 };
 
 // Pad look in LOOPS mode
-app.loopLook = i => ({
+app.loopLook = i => app.punchOn() ? { name: PUNCH[i].name, empty: false, sel: false, next: false } : ({
   name: used(i) ? `${KITS[state.loops[i].kit].name}\n${state.loops[i].bars} bar${state.loops[i].bars > 1 ? 's' : ''}` : '',
   empty: !used(i), sel: state.cur === i, next: tr.playing && tr.queue === i,
 });

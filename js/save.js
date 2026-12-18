@@ -13,7 +13,7 @@ export function flush() {
   if (!loaded || !dirty) return queue;
   dirty = false;
   const { sample, project: { id, name } } = app, sid = sample?.id ?? null;
-  const record = { id, name, updated: Date.now(), project: { v: 4, ...app.plain(), sampleId: sid } };
+  const record = { id, name, updated: Date.now(), project: { v: 5, ...app.plain(), sampleId: sid } };
   const save = audio => run('readwrite', s => {
     s.put(record, 'p:' + id); s.put(id, 'current');
     if (audio) s.put(audio, 's:' + sid);
@@ -129,6 +129,21 @@ export async function newProject(check = true) {
   dirty = true; await flush();
   app.changed(false);
 }
+// A new project around a piece of audio that is exactly `bars` long, cut into 16 even chops.
+export async function newFrom({ name, sample, bytes, bpm, bars }) {
+  app.stopAll(); await settle();
+  const names = new Set((await all()).map(p => p.name)), project = { ...fresh(), bpm, bank: 1 }, id = newId();
+  let title = name;
+  for (let n = 2; names.has(title); n++) title = `${name} ${n}`;
+  for (const l of project.loops) l.bars = bars;
+  const step = bars * 240 / bpm / 16;
+  project.pads[1].forEach((p, i) => { p.s = i * step; p.e = (i + 1) * step; });
+  project.sampleId = id;
+  await apply({ id: newId(), name: title, project }, { id, name: sample, bytes });
+  known = onDisk = null; // neither is stored yet
+  dirty = true; await flush();
+  app.page = 'pad'; app.changed(false);
+}
 export async function rename(id, name) {
   name = name.trim().slice(0, 40);
   if (!name) return;
@@ -179,7 +194,7 @@ export async function restoreBackup(file) {
   if (at !== file.size) throw new Error('cut short');
   await flush();
   // The same music, whichever version saved it and whatever was on the screen
-  const music = q => { const { bank, sel, zoom, cur, ...rest } = upgrade(q); return JSON.stringify([rest, q.sampleId]); };
+  const music = q => { const { bank, sel, zoom, cur, scale, octave, ...rest } = upgrade(q); return JSON.stringify([rest, q.sampleId]); };
   // Projects that are still here unchanged are skipped. Changed ones come back beside them, never on top.
   const here = new Map((await all()).map(p => [p.id, p])), add = [];
   for (const p of projects) {

@@ -4,10 +4,11 @@ import { KITS, renderSound } from './kits.js';
 import { outline } from './lcd.js';
 import { encodeWav } from './wav.js';
 import { makeFilter } from './filter.js';
+import { makeFx } from './fx.js';
 
 // A voice graph lives on a live or an offline context; both play through the same code.
 export function makeGraph(ctx) {
-  const pre = ctx.createGain(), clip = ctx.createWaveShaper(), n = 4097, curve = new Float32Array(n);
+  const bus = ctx.createGain(), pre = ctx.createGain(), post = ctx.createGain(), clip = ctx.createWaveShaper(), n = 4097, curve = new Float32Array(n);
   // Soft limiter without look-ahead, so it adds no delay. Straight up to 0.75, then rounds off below 1.
   for (let i = 0; i < n; i++) {
     const x = (i / (n - 1) * 2 - 1) * 4, a = Math.abs(x);
@@ -18,8 +19,10 @@ export function makeGraph(ctx) {
   // Whole-track filter, before the limiter. Both routes stay connected and it fades between them, so switching never clicks.
   const dry = ctx.createGain(), wet = ctx.createGain(), filt = makeFilter(ctx, { ft: 1, fc: 100, fr: 0 });
   wet.gain.value = 0;
-  pre.connect(dry).connect(clip);
-  pre.connect(filt.input); filt.output.connect(wet).connect(clip);
+  bus.connect(pre);
+  pre.connect(dry).connect(post);
+  pre.connect(filt.input); filt.output.connect(wet).connect(post);
+  const fx = makeFx(ctx, bus, pre, post, clip); // echo and reverb return to pre; punch-ins sit between post and clip
   clip.connect(ctx.destination);
   let last = '';
   const setFilter = (f, smooth = true) => {
@@ -31,7 +34,7 @@ export function makeGraph(ctx) {
     if (!smooth) { dry.gain.value = 1 - on; wet.gain.value = on; return; }
     for (const [g, v] of [[dry.gain, 1 - on], [wet.gain, on]]) { g.cancelScheduledValues(t); g.setTargetAtTime(v, t, 0.008); }
   };
-  return { ctx, out: pre, voices: [], setFilter };
+  return { ctx, out: bus, voices: [], setFilter, fx };
 }
 
 // Silences a voice at time t with a few milliseconds of fade.
@@ -65,6 +68,7 @@ export function startVoice(graph, spec) {
   const filt = spec.filter ? makeFilter(ctx, spec.filter) : null;
   if (filt) { src.connect(filt.input); filt.output.connect(amp); } else src.connect(amp);
   amp.connect(cut).connect(graph.out);
+  const sends = graph.fx.send(cut, spec);
   const v = { ...spec, graph, src, cut, filt, when, end };
   src.start(when, spec.offset, spec.len);
   // A pad never overlaps itself, and open and closed hats share one voice.
@@ -81,6 +85,7 @@ export function startVoice(graph, spec) {
     const i = graph.voices.indexOf(v);
     if (i >= 0) graph.voices.splice(i, 1);
     cut.disconnect();
+    for (const s of sends) s.disconnect();
   };
   return v;
 }
@@ -108,6 +113,8 @@ export class Engine {
     this.ctx = new AC({ latencyHint: 'interactive' });
     this.graph = makeGraph(this.ctx);
     if (this.track) this.graph.setFilter(this.track, false);
+    if (this.state) this.graph.fx.set(this.state, false);
+    this.fxReady = null;
     this.clickOut = this.ctx.createGain();
     this.clickOut.connect(this.ctx.destination);
     this.offset = null;
@@ -118,6 +125,7 @@ export class Engine {
 
   // Called on every touch and when the app returns to the front. iOS reports 'interrupted' after calls and Siri.
   wake(from) {
+    if (this.capturing) return; // the microphone has the audio session
     const p = performance.now();
     if (!this.running) {
       this.ctx.resume().catch(() => {}); this.silentSwitch();
@@ -200,7 +208,17 @@ export class Engine {
   }
 
   play(spec) { return startVoice(this.graph, spec); }
-  setTrackFilter(f) { this.track = f; this.graph.setFilter(f); }
+  // Filter, echo, reverb and lo-fi settings. want: the punch-in worklet should be standing by.
+  setTrack(state, want) {
+    this.track = state.track; this.state = state;
+    this.graph.setFilter(state.track); this.graph.fx.set(state);
+    if (want) this.armFx();
+  }
+  // Resolves to false where the phone can't run the punch-ins.
+  armFx() {
+    const { graph } = this;
+    return this.fxReady ??= graph.fx.load().then(ok => { if (ok && this.graph === graph) graph.fx.arm(this.track); return ok; });
+  }
   click(when, accent) {
     const s = this.ctx.createBufferSource();
     s.buffer = this.clicks[+accent];
@@ -213,5 +231,6 @@ export class Engine {
     const t = this.ctx.currentTime;
     for (const v of [...this.graph.voices]) cutVoice(v, t);
     for (const s of this.pendingClicks ?? []) s.stop();
+    this.graph.fx.clear();
   }
 }

@@ -144,7 +144,7 @@ export class Transport {
 
   // Adds a hit to whichever loop is being heard. Returns the new event while recording, or null.
   // Hits with the same group undo together.
-  record(bank, pad, time, group = {}) {
+  record(bank, pad, time, group = {}, n = 0) {
     if (!this.playing || !this.recording) return null;
     const st = this.io.state;
     let abs = this.beatAt(time - this.io.latency());
@@ -168,7 +168,7 @@ export class Transport {
       Math.abs(mod(place(e.t, st.quant[bank], st.swing), seg.len) - mod(at, seg.len)) < 1e-3;
     const gone = loop.events.filter(same);
     loop.events = loop.events.filter(e => !same(e));
-    const e = { b: bank, p: pad, t, d: 0.25, live: true, skip, abs, max: seg.len };
+    const e = { b: bank, p: pad, t, d: 0.25, n, live: true, skip, abs, max: seg.len };
     loop.events.push(e);
     this.take.push({ loop: index, b: bank, p: pad, t, gone, group, entry: this.entry });
     return e;

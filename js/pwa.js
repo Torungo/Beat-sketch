@@ -23,10 +23,9 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) location.reload(); });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => {
     reg = r; ready();
-    r.addEventListener('updatefound', () => {
-      const w = r.installing;
-      w.addEventListener('statechange', () => { if (w.state === 'installed') ready(); });
-    });
+    const watch = () => r.installing?.addEventListener('statechange', e => { if (e.target.state === 'installed') ready(); });
+    watch(); // the download may have begun before this line ran
+    r.addEventListener('updatefound', watch);
   }).catch(() => {});
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = performance.now(); return; }

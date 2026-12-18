@@ -12,7 +12,6 @@ A pocket drum machine and sample chopper for iPhone. Plain HTML, CSS and JavaScr
 - **Pad** sets volume, pitch, reverse and one-shot or hold for the selected pad. Pitch also changes speed, like a classic sampler.
 - **Waveform**: drag near the start or end of the selected slice to move it. Tap a slice to select it. Zoom is at the top right of the screen.
 - A chop stops when another chop starts, unless they are pressed together. Drums never cut chops.
-- **Filter** adds a low, high or mid pass to the selected pad, or to the whole track. Both can be on at once. Slide a finger on the screen to sweep: sideways is cutoff, up is resonance.
 - **Timing** sets length, quantize, swing and overdub. Quantize is separate for drums and chops and never alters what you played, so it can be changed or turned off later. Swing moves quantized hits.
 - **Recording: Layer** keeps adding. **Replace** records one pass and replaces only the bank you play.
 - **Record** counts in one bar. Press it while the loop plays to punch in straight away.
@@ -21,6 +20,15 @@ A pocket drum machine and sample chopper for iPhone. Plain HTML, CSS and JavaScr
 - **File > Export** makes a 24-bit WAV of the current loop that repeats without a gap. **LOOPS > Song > Export** renders the whole song.
 
 Deleting the app from the Home Screen deletes its projects. Back up first.
+
+## Sound and performance
+
+- **FX** (DRUMS and CHOP) gives the selected pad its own filter, echo and reverb. Tap the first cell for the next effect, and slide on the screen to sweep.
+- **FX** (LOOPS) does the same for the whole track, adds lo-fi (sampler, tape, vinyl), and turns the pads into 16 punch-ins: stutter, sweeps, radio, gate, tape stop, reverse, half speed and more. Hold one while the beat plays. With record on, they are recorded into the loop and end up in exports.
+- **Keys**: tap Pitch. The pads play that sound as notes of a scale, lowest at the bottom left.
+- **Ghost notes**: in Steps, set New steps to Ghost.
+- **Get** (CHOP > Sample) loads an audio file, records the mic, or flips the current loop into the sample of a new project, already cut in time.
+- Press Stop twice to cut echo and reverb tails.
 
 ## Handy to know
 

@@ -2,17 +2,20 @@
 import { KITS } from './kits.js';
 
 const filter = () => ({ ft: 0, fc: 50, fr: 15 }); // see filter.js
-const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ...filter() });
+const sends = () => ({ ea: 0, ra: 0 }); // echo and reverb amounts
+const pad = () => ({ vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ...filter(), ...sends() });
 export const LOOPS = 16;
 // Every loop has its own length, hits and drum kit. Pad settings, samples, tempo, quantize and swing are shared.
 export const fresh = () => ({
-  bpm: 90, quant: [3, 3], swing: 50, overdub: true, metro: true,
+  bpm: 90, quant: [3, 3, 3], swing: 50, overdub: true, metro: true,
   bank: 0, sel: [12, 0], zoom: false,
   pads: [Array.from({ length: 16 }, pad), Array.from({ length: 16 }, () => ({ ...pad(), s: null, e: null }))],
   loops: Array.from({ length: LOOPS }, () => ({ bars: 2, kit: 0, events: [] })),
   cur: 0, // the loop being heard and edited
   song: [], songOn: false, // loop numbers in playing order, and whether Play runs them
-  track: filter(),
+  track: { ...filter(), ...sends(), lt: 0, la: 45, lw: 25 }, // lo-fi: type, amount, wobble
+  fx: { et: 2, ef: 45, rs: 1, rd: 35 }, // shared: echo time and repeats, reverb space and darkness
+  scale: 0, octave: 0, // for playing sounds as notes
 });
 
 // Reads a project saved by any version. Early ones had a single loop and no song, then one kit for all loops.
@@ -22,6 +25,8 @@ export function upgrade(project) {
   if (!project.loops && project.events) out.loops[0] = { bars: project.bars ?? 2, events: project.events };
   out.loops = f.loops.map((l, i) => ({ ...l, kit: project.kit ?? 0, ...out.loops[i] }));
   out.pads = f.pads.map((bank, b) => bank.map((p, i) => ({ ...p, ...project.pads?.[b]?.[i] })));
+  out.quant = f.quant.map((q, i) => out.quant[i] ?? q);
+  for (const k of ['track', 'fx']) out[k] = { ...f[k], ...project[k] };
   return out;
 }
 
@@ -31,7 +36,10 @@ const current = s => Object.defineProperties(s, Object.fromEntries(['bars', 'kit
 }])));
 
 // What undo restores. Where you are looking (loop, bank, selected pad, zoom) is left alone.
-const UNDOABLE = ['bpm', 'quant', 'swing', 'overdub', 'pads', 'loops', 'song', 'track'];
+const UNDOABLE = ['bpm', 'quant', 'swing', 'overdub', 'pads', 'loops', 'song', 'track', 'fx'];
+
+// A hit as it is saved: bank (0 drums, 1 chop, 2 punch-in), pad, beat, length; semitones and loudness only when they matter.
+export const hit = ({ b, p, t, d, n, v }) => ({ b, p, t, d, ...(n && { n }), ...(v && v !== 1 && { v }) });
 
 export const app = {
   state: current(fresh()),
@@ -42,7 +50,7 @@ export const app = {
   listeners: [],
 
   plain() { // the state without per-pass playback marks
-    return { ...this.state, loops: this.state.loops.map(l => ({ bars: l.bars, kit: l.kit, events: l.events.map(({ b, p, t, d }) => ({ b, p, t, d })) })) };
+    return { ...this.state, loops: this.state.loops.map(l => ({ bars: l.bars, kit: l.kit, events: l.events.map(hit) })) };
   },
   snapshot(label) {
     const s = this.plain();
@@ -99,10 +107,10 @@ export const app = {
   },
 
   // Everything the engine needs to sound a pad, or null when the pad is empty.
-  spec(bank, i, kit = this.state.kit) {
+  spec(bank, i, kit = this.state.kit, { n = 0, v = 1 } = {}) {
     const { reversed } = this;
-    const p = this.state.pads[bank][i], rate = 2 ** (p.pitch / 12), gain = (p.vol / 100) ** 1.6;
-    const base = { bank, pad: i, rate, gain, hold: undefined, rev: p.rev, filter: p.ft ? { ft: p.ft, fc: p.fc, fr: p.fr } : null };
+    const p = this.state.pads[bank][i], rate = 2 ** ((p.pitch + n) / 12), gain = (p.vol / 100) ** 1.6 * v;
+    const base = { bank, pad: i, rate, gain, hold: undefined, rev: p.rev, ea: p.ea, ra: p.ra, filter: p.ft ? { ft: p.ft, fc: p.fc, fr: p.fr } : null };
     if (bank === 0) {
       const buffer = this.engine.sound(kit, i).buffer, len = buffer.duration;
       return { ...base, buffer: p.rev ? reversed.get(this, 'd' + kit + '.' + i, buffer, 0, len) : buffer, offset: 0, len, at: 0, group: KITS[kit].sounds[i].choke ?? 'd' + i, fade: p.rev };

@@ -27,29 +27,32 @@ const padEls = Array.from({ length: 16 }, (_, i) => {
   $('#pads').append(b);
   return b;
 });
-const steps = () => app.stepsOn?.();
+const steps = () => app.stepsOn?.(), keys = () => app.keysOn?.();
 const held = new Map(); // pointer id or key -> what it is holding down
 const lit = padEls.map(() => 0);
 
 function flash(i, until) { lit[i] = Math.max(lit[i], until); padEls[i].classList.add('lit'); app.dirty = true; }
 
 function padDown(id, i, time) {
+  if (app.punchOn?.()) { held.set(id, { punch: app.punchDown(i, time), i }); flash(i, performance.now() + 60); return; }
   if (app.loopsOn) { flash(i, performance.now() + 110); app.loopPad(i); return; }
   if (steps()) { app.stepPad(i); return; }
-  const bank = state.bank;
+  const bank = state.bank, key = keys() ? i : null, n = key === null ? 0 : app.keyNote(i);
+  if (key !== null) i = state.sel[bank]; // in Keys every pad plays the selected sound
   if (bank === 1 && app.chopTap?.(time)) { flash(i, performance.now() + 120); return; }
-  const spec = app.spec(bank, i);
+  const spec = app.spec(bank, i, undefined, { n });
   if (!spec) { state.sel[bank] = i; app.changed(false); app.say(app.sample ? 'Empty: slide on the screen' : 'Load a sample first', 3000); return; }
   const voice = engine.play({ ...spec, when: 0 }); // sound first, screen after
-  const group = {}, event = app.transport?.record(bank, i, time, group) ?? null;
-  held.set(id, { bank, i, voice, event, roll: state.pads[bank][i].rep ? roll(bank, i, time, voice, group) : null });
-  flash(i, performance.now() + 110);
+  const group = {}, event = app.transport?.record(bank, i, time, group, n) ?? null;
+  held.set(id, { bank, i, key, voice, event, roll: state.pads[bank][i].rep ? roll(bank, i, time, voice, group, n, key) : null });
+  flash(key ?? i, performance.now() + 110);
   if (state.sel[bank] !== i) { state.sel[bank] = i; app.changed(false); }
 }
 function padUp(id, time) {
   const h = held.get(id);
   if (!h) return;
   held.delete(id);
+  if (h.punch) { app.punchUp(h.punch, time); app.dirty = true; return; }
   app.transport?.release(h.event, time);
   if (h.roll) { stopRoll(h.roll); app.changed(); }
   if (h.event) app.changed();
@@ -60,9 +63,9 @@ function padUp(id, time) {
 // ---------- Repeat: holding the pad plays it on every step of the quantize grid, and records those hits
 
 const rolls = new Set();
-function roll(bank, pad, time, voice, group) {
+function roll(bank, pad, time, voice, group, n, key) {
   const tr = app.transport, g = GRIDS[state.quant[bank]].g || 1 / 4, live = tr.playing;
-  const r = { bank, pad, group, live, g, voice, next: live ? Math.floor(tr.beatAt(time - engine.latency()) / g + 0.5) + 1 : 1, from: time };
+  const r = { bank, pad, n, key, group, live, g, voice, next: live ? Math.floor(tr.beatAt(time - engine.latency()) / g + 0.5) + 1 : 1, from: time };
   rolls.add(r);
   return r;
 }
@@ -77,11 +80,11 @@ function stepRolls() {
       if (t > now + 0.05) break;
       r.next++;
       if (t < now - 0.03) continue;
-      const spec = app.spec(r.bank, r.pad);
+      const spec = app.spec(r.bank, r.pad, undefined, { n: r.n });
       if (!spec) break;
       r.voice = engine.play({ ...spec, when: t });
-      if (r.live) { const e = tr.record(r.bank, r.pad, tr.timeAt(raw) + engine.latency(), r.group); if (e) { e.live = false; e.d = r.g * 0.9; } }
-      app.flashLater({ time: t, bank: r.bank, pad: r.pad });
+      if (r.live) { const e = tr.record(r.bank, r.pad, tr.timeAt(raw) + engine.latency(), r.group, r.n); if (e) { e.live = false; e.d = r.g * 0.9; } }
+      app.flashLater({ time: t, bank: r.bank, pad: r.key ?? r.pad, key: r.key });
     }
   }
 }
@@ -106,7 +109,7 @@ pads.addEventListener('click', e => {
 });
 
 // Keys for trying it on a computer
-const KEYS = '1234qwerasdfzxcv', modal = () => !$('#sheet').hidden || !$('#projects').hidden;
+const KEYS = '1234qwerasdfzxcv', modal = () => !$('#sheet').hidden || !$('#projects').hidden || !$('#get').hidden;
 addEventListener('keydown', e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input') || modal()) return;
   const i = KEYS.indexOf(e.key.toLowerCase());
@@ -140,7 +143,7 @@ app.page = 'pad';
 // pointerdown, so the switch happens on touch rather than on release
 $('#bank').addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) showBank(+b.dataset.bank); });
 $('#bank').addEventListener('click', e => { const b = e.target.closest('button'); if (b && +b.dataset.bank !== shown()) showBank(+b.dataset.bank); });
-app.tabOf = p => p === 'steps' ? 'loop' : p;
+app.tabOf = p => ({ steps: 'loop', keys: 'pad' })[p] ?? p;
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { app.page = b.dataset.page; app.changed(false); } });
 
 // ---------- Kit page
@@ -170,7 +173,7 @@ const drawVol = slider($('#vol'), {
     app.say(`${app.padName(state.bank, state.sel[state.bank])} ${cur().mute ? 'muted in the loop' : 'back in the loop'}`);
   },
 });
-const drawPitch = slider($('#pitch'), { label: 'Pitch in semitones', min: -24, max: 24, travel: 260, reset: 0, get: () => cur().pitch, set: v => app.edit(padKey('pitch'), () => { cur().pitch = v; }, 'pitch'), text: v => signed(v) + ' st' });
+const drawPitch = slider($('#pitch'), { tap: () => app.openKeys(), label: 'Pitch in semitones, tap to play as notes', min: -24, max: 24, travel: 260, reset: 0, get: () => cur().pitch, set: v => app.edit(padKey('pitch'), () => { cur().pitch = v; }, 'pitch'), text: v => signed(v) + ' st' });
 $('#rev').addEventListener('click', () => app.edit(null, () => { cur().rev = !cur().rev; }, 'reverse'));
 $('#hold').addEventListener('click', () => {
   const p = cur(), next = p.rep ? [false, false] : p.hold ? [false, true] : [true, false];
@@ -185,7 +188,7 @@ app.listeners.push(() => {
   for (const x of document.querySelectorAll('#bank button')) x.setAttribute('aria-checked', +x.dataset.bank === shown());
   for (const x of document.querySelectorAll('#tabs button')) {
     x.setAttribute('aria-selected', x.dataset.page === app.tabOf(app.page));
-    x.hidden = app.loopsOn ? !['loops', 'song', 'file'].includes(x.dataset.page) : ['loops', 'song'].includes(x.dataset.page) || x.dataset.page === (b ? 'kit' : 'sample');
+    x.hidden = app.loopsOn ? !['loops', 'song', 'filter', 'file'].includes(x.dataset.page) : ['loops', 'song'].includes(x.dataset.page) || x.dataset.page === (b ? 'kit' : 'sample');
   }
   for (const x of document.querySelectorAll('.page')) x.hidden = x.dataset.page !== app.page;
   const cells = steps() ? app.stepCells() : null;
@@ -194,7 +197,15 @@ app.listeners.push(() => {
     el.classList.toggle('next', !!look?.next);
     const st = !look && cells ? app.stepLook(i, cells) : null;
     el.classList.toggle('step', !!st?.on);
-    el.classList.toggle('muted', !look && !st && state.pads[b][i].mute);
+    el.classList.toggle('soft', !!st?.soft);
+    el.classList.toggle('muted', !look && !st && !keys() && state.pads[b][i].mute);
+    el.classList.toggle('root', !look && !!keys() && app.keyLook(i).root);
+    if (!look && keys()) {
+      const { name } = app.keyLook(i);
+      el.querySelector('.name').textContent = name;
+      el.classList.remove('empty', 'sel'); el.setAttribute('aria-label', 'Note ' + name);
+      return;
+    }
     if (!st) el.classList.remove('now');
     if (st) {
       el.querySelector('.name').textContent = st.name;
@@ -248,9 +259,14 @@ function frame() {
   const now = engine.now(), ms = performance.now(), tr = app.transport;
   for (let i = flashes.length - 1; i >= 0; i--) if (flashes[i].time <= now - engine.latency()) {
     const [f] = flashes.splice(i, 1);
-    if (f.bank === state.bank && !app.loopsOn && !steps()) flash(f.pad, ms + 90);
+    if (f.bank === 2) { if (app.punchOn()) flash(f.pad, ms + f.ms); }
+    else if (f.bank === state.bank && !app.loopsOn && !steps()) {
+      if (!keys()) flash(f.pad, ms + 90);
+      else if (f.key !== undefined) flash(f.key, ms + 90);
+      else if (f.pad === state.sel[f.bank]) for (let k = 0; k < 16; k++) if (app.keyNote(k) === (f.n ?? 0)) { flash(k, ms + 90); break; }
+    }
   }
-  const down = new Set([...held.values()].filter(h => h.bank === state.bank).map(h => h.i));
+  const down = new Set([...held.values()].filter(h => h.punch ? app.punchOn() : h.bank === state.bank && !app.loopsOn).map(h => h.key ?? h.i));
   lit.forEach((u, i) => { if (u && ms > u && !down.has(i)) { lit[i] = 0; padEls[i].classList.remove('lit'); } });
   if (app.message && ms > app.messageUntil) { app.message = null; app.dirty = true; }
   if (!app.dirty && !engine.graph.voices.length && !tr?.playing) return;
@@ -259,18 +275,18 @@ function frame() {
   const b = state.bank, i = state.sel[b], p = state.pads[b][i], len = state.bars * 4;
   const beat = tr?.playing ? tr.heard() : null;
   if (steps()) { const n = app.stepNow(beat); padEls.forEach((el, k) => el.classList.toggle('now', k === n)); }
-  const fv = app.filterView?.(), sv = app.songView?.(), gv = app.gridView?.(), info = sv ?? fv ?? gv;
+  const fv = app.filterView?.(), sv = app.songView?.(), gv = app.gridView?.(), kv = app.rollView?.(), info = sv ?? fv ?? gv ?? kv;
   lcd.draw({
-    filter: fv, song: sv, grid: gv,
+    loops: app.loopsOn, filter: fv, song: sv, grid: gv, roll: kv,
     bank: b, sel: i, bpm: state.bpm,
     title: info ? info.title : b === 0 ? drum(i).name : app.sample ? app.sample.name : 'No sample',
-    wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Load to pick a file'],
+    wave: waveView(), empty: app.emptyText ?? ['No sample loaded', 'Press Get to add one'],
     slices: b ? state.pads[1] : null, heads: heads(now),
     zoom: b && app.sample ? state.zoom ? 'All' : 'Zoom' : null,
     events: state.events, quant: state.quant, swing: state.swing, len, beat,
     icon: tr?.recording ? 'rec' : tr?.playing ? 'play' : 'stop',
     status: beat < 0 ? 'In ' + (Math.floor(beat) + 5) : `L${state.cur + 1} ` + `${Math.floor(beat / 4) + 1}.${Math.floor(mod(beat, 4)) + 1}`,
-    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? `Kit for loop ${state.cur + 1}` : null) ?? [`Pad ${i + 1}`, p.mute && 'Mute', p.vol !== 100 && p.vol + '%', p.pitch && signed(p.pitch) + 'st', p.rev && 'Rev', p.hold && 'Hold', p.rep && 'Rep', p.ft && 'LHM'[p.ft - 1] + 'P'].filter(Boolean).join(' '),
+    foot: info ? info.foot : app.foot?.() ?? (app.page === 'kit' ? `Kit for loop ${state.cur + 1}` : null) ?? [`Pad ${i + 1}`, p.mute && 'Mute', p.vol !== 100 && p.vol + '%', p.pitch && signed(p.pitch) + 'st', p.rev && 'Rev', p.hold && 'Hold', p.rep && 'Rep', p.ft && 'LHM'[p.ft - 1] + 'P', p.ea && 'Echo', p.ra && 'Verb'].filter(Boolean).join(' '),
     message: app.message,
   });
 }
@@ -278,11 +294,13 @@ function frame() {
 app.lcd = lcd;
 await import('./loopui.js');
 await import('./chopui.js');
-await import('./filterui.js');
-await import('./songui.js');
 await import('./stepsui.js');
+await import('./fxui.js');
+await import('./keysui.js');
+await import('./songui.js');
 const { restore } = await import('./save.js');
 await import('./projectsui.js');
+await import('./getui.js');
 
 addEventListener('resize', () => { lcd.fit(); app.dirty = true; });
 app.changed(false);

@@ -2,7 +2,8 @@
 export const $ = s => document.querySelector(s);
 
 // A cell you drag sideways to change a value. Two quick taps put back `reset`, if given. Also works with arrow keys and VoiceOver.
-export function slider(el, { get, set, min, max, step = 1, travel = 200, label, text, tap, reset }) {
+export function slider(el, opts) {
+  const { get, set, min, max, step = 1, travel = 200, label, text, tap } = opts;
   let drag = null, lastTap = -1e9;
   el.setAttribute('role', 'slider'); el.setAttribute('aria-label', label);
   el.setAttribute('aria-valuemin', min); el.setAttribute('aria-valuemax', max);
@@ -24,6 +25,7 @@ export function slider(el, { get, set, min, max, step = 1, travel = 200, label, 
     const was = drag; drag = null; el.classList.remove('dragging');
     if (was.moved || e.type !== 'pointerup') return;
     tap?.(e);
+    const { reset } = opts; // read late: it may depend on what the cell is showing
     if (reset !== undefined && e.timeStamp - lastTap < 350) { lastTap = -1e9; put(reset); } else lastTap = e.timeStamp;
   };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);

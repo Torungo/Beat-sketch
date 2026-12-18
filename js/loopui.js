@@ -1,5 +1,5 @@
 // Transport row, Loop page, File page.
-import { app } from './app.js';
+import { app, hit } from './app.js';
 import { GRIDS, Transport, place } from './seq.js';
 import { renderLoop, renderSong, songSeconds } from './export.js';
 import { share } from './share.js';
@@ -11,11 +11,13 @@ export const clock = s => { s = Math.round(s); return Math.floor(s / 60) + ':' +
 const tr = app.transport = new Transport({
   state,
   now: () => engine.now(), latency: () => engine.latency(),
-  hit(e, when, seconds, kit) { // the kit of the loop being scheduled, which may not be the one on the screen yet
-    const spec = state.pads[e.b][e.p].mute ? null : app.spec(e.b, e.p, kit);
+  hit(e, when, seconds, kit) {
+    if (e.b === 2) { app.punchAt(e, when, seconds); return; }
+    // The kit is that of the loop being scheduled, which may not be the one on the screen yet
+    const spec = state.pads[e.b][e.p].mute ? null : app.spec(e.b, e.p, kit, e);
     if (!spec) return;
     engine.play({ ...spec, when, hold: state.pads[e.b][e.p].hold ? seconds : undefined });
-    app.flashLater({ time: when, bank: e.b, pad: e.p });
+    app.flashLater({ time: when, bank: e.b, pad: e.p, n: e.n });
   },
   click: (t, accent) => engine.click(t, accent),
   beforePass: () => app.remember('recording'), // once recording has stopped, Undo takes back one trip around the loop
@@ -56,7 +58,7 @@ function play() {
   if (!tr.playing) tr.start(false, app.songCursor ?? 0); else if (tr.recording) tr.toggleRecord();
 }
 press('#play', play);
-press('#stop', app.stopAll);
+press('#stop', () => { const again = !tr.playing; app.stopAll(); if (again) engine.graph.fx.quiet(); }); // a second press also cuts echo and reverb tails
 press('#rec', () => {
   app.finishTap?.();
   if (!tr.playing) state.songOn = false; // a fresh recording goes into the loop on the screen
@@ -100,7 +102,7 @@ for (const id of ['#bars', '#lbars']) $(id).addEventListener('click', () => app.
   const len = state.bars * 4;
   // A longer loop repeats what is there, unless the new bars already hold something.
   if (len > old && !state.events.some(e => e.t >= old && e.t < len)) {
-    const copy = state.events.filter(e => e.t < old).map(e => ({ b: e.b, p: e.p, t: e.t + old, d: e.d }));
+    const copy = state.events.filter(e => e.t < old).map(e => ({ ...hit(e), t: e.t + old }));
     state.events = [...state.events, ...copy];
   }
 }, 'loop length'));
@@ -118,7 +120,7 @@ const clear = (name, keep) => {
   app.edit(null, () => { state.events = state.events.filter(keep); }, name + ' cleared'); app.say(name + ' cleared');
 };
 app.clearHits = () => { const b = state.bank, p = state.sel[b]; clear(app.padName(b, p), e => e.b !== b || e.p !== p); };
-$('#clearpad').addEventListener('click', () => app.clearHits());
+$('#clearpad').addEventListener('click', () => app.loopsOn ? clear('Punch-ins', e => e.b !== 2) : app.clearHits());
 $('#lclear').addEventListener('click', () => clear(`Loop ${state.cur + 1}`, () => false));
 // In DRUMS only the drums, in CHOP only the chops, in LOOPS everything
 $('#clearloop').addEventListener('click', () => {
@@ -162,7 +164,6 @@ app.listeners.push(() => {
   for (const id of ['#bars', '#lbars']) $(id + ' .val').textContent = state.bars + (state.bars > 1 ? ' bars' : ' bar');
   $('#quant .val').textContent = GRIDS[state.quant[state.bank]].name;
   toggle($('#overdub'), state.overdub); $('#overdub .val').textContent = state.overdub ? 'Layer' : 'Replace';
-  $('#clearpad').disabled = !!app.loopsOn; // the pads are loops there, so "this pad" would mean the wrong thing
-  $('#clearpad .lab').textContent = app.loopsOn ? 'One sound' : app.padName?.(state.bank, state.sel[state.bank]) ?? '';
+  $('#clearpad .lab').textContent = app.loopsOn ? 'Punch-ins' : app.padName?.(state.bank, state.sel[state.bank]) ?? '';
   $('#clearloop .lab').textContent = app.loopsOn ? 'Whole loop' : state.bank ? 'Loop chops' : 'Loop drums';
 });

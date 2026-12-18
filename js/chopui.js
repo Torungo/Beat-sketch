@@ -13,13 +13,6 @@ app.needSample = () => { app.page = 'sample'; };
 
 // ---------- Loading
 
-$('#load').addEventListener('click', () => { if (!busy) $('#file').click(); });
-$('#file').addEventListener('change', async e => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (file) await load(file);
-});
-
 export async function makeSample(id, name, bytes) {
   const buffer = await engine.ctx.decodeAudioData(bytes.slice(0)); // decoding empties the copy it is given
   return { id, name, bytes, buffer, line: outline(buffer) };
@@ -35,7 +28,8 @@ const lengthOf = file => new Promise(ok => {
   a.src = url;
 });
 
-async function load(file) {
+export async function loadFile(file) {
+  if (busy) return;
   if (file.size > 150e6) { app.say('File is over 150 MB'); return; }
   finishTap(); busy = true; app.say('Loading...', 60000);
   const into = app.project.id;
@@ -50,7 +44,7 @@ async function load(file) {
     const last = app.history.findLastIndex(h => h.sample && h.sample !== app.sample);
     app.history.splice(0, last + 1);
     app.sample = sample;
-    slices().forEach(p => Object.assign(p, { vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ft: 0, fc: 50, fr: 15 }));
+    slices().forEach(p => Object.assign(p, { vol: 100, pitch: 0, rev: false, hold: false, rep: false, mute: false, ft: 0, fc: 50, fr: 15, ea: 0, ra: 0 }));
     equal(); state.sel[1] = 0; state.zoom = false;
     app.say('16 equal slices');
     app.changed();
@@ -149,7 +143,7 @@ app.view = () => {
 $('#zoom').addEventListener('click', () => { state.zoom = !state.zoom; app.changed(); });
 
 canvas.addEventListener('pointerdown', e => {
-  if (state.bank !== 1 || !app.sample || drag || ['filter', 'loop', 'steps'].includes(app.page) || app.loopsOn) return;
+  if (state.bank !== 1 || !app.sample || drag || ['filter', 'loop', 'steps', 'keys'].includes(app.page) || app.loopsOn) return;
   const box = canvas.getBoundingClientRect(), w = app.lcd.wave, y = e.clientY - box.top;
   if (y < w.top - 10 || y > w.top + w.height + 8) return;
   canvas.setPointerCapture(e.pointerId);
@@ -201,7 +195,7 @@ app.listeners.push(() => {
   for (const id of ['equal', 'hits', 'tap']) $('#' + id).disabled = !app.sample;
   toggle($('#tap'), !!tapping);
   $('#tap .val').textContent = tapping ? 'Done' : 'Tap';
-  $('#zoom').hidden = !(state.bank === 1 && app.sample) || ['filter', 'loop', 'steps'].includes(app.page) || !!app.loopsOn;
+  $('#zoom').hidden = !(state.bank === 1 && app.sample) || ['filter', 'loop', 'steps', 'keys'].includes(app.page) || !!app.loopsOn;
   $('#zoom').setAttribute('aria-label', state.zoom ? 'Show the whole sample' : 'Zoom to the selected slice');
   app.foot = state.bank === 1 && tapping ? () => `Tap pads ${tapping.count}/16` : null;
 });

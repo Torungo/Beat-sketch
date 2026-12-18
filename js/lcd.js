@@ -72,7 +72,7 @@ export class Lcd {
     r(BG, 0, 0, w, h);
 
     // Top line: mode, name, tempo
-    const mode = m.song ? 'LOOPS' : m.bank ? 'CHOP' : 'DRUMS', mw = textWidth(mode) + 4;
+    const mode = m.loops ? 'LOOPS' : m.bank ? 'CHOP' : 'DRUMS', mw = textWidth(mode) + 4;
     r(INK, 0, 0, mw, 9); g.fillStyle = BG; drawText(g, mode, 2, 1);
     const bpm = m.bpm + ' BPM', bx = w - textWidth(bpm);
     g.fillStyle = INK; drawText(g, bpm, bx, 1);
@@ -89,9 +89,10 @@ export class Lcd {
       const left = Math.floor((w - cw * 16 - 5) / 2), X = i => left + i * cw + (i >> 2) * 2;
       this.grid = { y0, rh, bars };
       for (let b = 0; b < bars; b++) for (let i = 0; i < 16; i++) {
-        const x = X(i), y = y0 + b * rh, on = cells.has(b * 16 + i), c = bar === null || bar === b ? on ? INK : MID : on ? MID : DIM;
+        const x = X(i), y = y0 + b * rh, e = cells.get(b * 16 + i), on = !!e, c = bar === null || bar === b ? on ? INK : MID : on ? MID : DIM;
         r(c, x, y, cw - 1, rh - 1);
         if (!on) r(BG, x + 1, y + 1, cw - 3, rh - 3);
+        else if ((e.v ?? 1) < 1) r(BG, x + 1, y + 1, cw - 3, Math.ceil((rh - 3) / 2)); // a ghost note is half full
       }
       if (m.beat !== null && m.beat >= 0 && m.beat < bars * 4) {
         const s = Math.floor(m.beat * 4), x = X(s % 16), y = y0 + (s >> 4) * rh;
@@ -115,6 +116,21 @@ export class Lcd {
     } else if (m.song) {
       this.steps = null;
       m.song.empty.forEach((s, i) => { g.fillStyle = i ? MID : INK; drawText(g, s, Math.round((w - textWidth(s)) / 2), Math.round(top + H / 2 - 9 + i * 11)); });
+    } else if (m.roll) {
+      const { notes } = m.roll, lo = Math.min(0, ...notes.map(q => q.n)), hi = Math.max(lo + 12, ...notes.map(q => q.n)), rows = hi - lo + 1, nh = Math.max(2, Math.floor(H / rows));
+      const y = n => top + Math.round((hi - n) / rows * (H - nh));
+      r(DIM, 0, y(0) + (nh >> 1), w, 1);
+      for (let b = 4; b < m.len; b += 4) r(DIM, b / m.len * w, top, 1, H);
+      for (const q of notes) { const X = Math.round(q.x * w), W = Math.max(3, Math.round(q.w * w) - 1); r(INK, X, y(q.n), Math.min(W, w - X), nh); }
+      if (!notes.length) { const s = 'Record or play a line'; g.fillStyle = MID; drawText(g, s, Math.round((w - textWidth(s)) / 2), top + (H >> 1) - 12); }
+      if (m.beat !== null && m.beat >= 0) r(INK, m.beat / m.len * w, top, 1, H);
+    } else if (m.filter?.shape) {
+      const { shape, on, line, hint } = m.filter;
+      for (let i = 0; i < w; i++) {
+        if (line) { const a = top + Math.round((1 - shape[i]) * (H - 3)), b = i ? top + Math.round((1 - shape[i - 1]) * (H - 3)) : a; r(on ? INK : MID, i, Math.min(a, b), 1, Math.abs(a - b) + 2); }
+        else { const k = Math.round(shape[i] * (H - 2)); if (k > 0) r(on ? INK : MID, i, top + H - k, 1, k); }
+      }
+      if (!on) { const X = Math.round((w - textWidth(hint)) / 2); r(BG, X - 3, top + (H >> 1) - 6, textWidth(hint) + 6, 13); g.fillStyle = INK; drawText(g, hint, X, top + (H >> 1) - 3); }
     } else if (m.filter) {
       // Frequency response: left is low, right is high, 0 dB a third of the way down
       const { curve, marks, on } = m.filter, y = d => Math.round(top + Math.max(0, Math.min(H - 1, H * 0.34 - d * H / 52)));
@@ -124,7 +140,7 @@ export class Lcd {
         if (on) { g.fillStyle = MID; for (let k = a + 2 + (i + a & 1); k < top + H; k += 2) g.fillRect(i, k, 1, 1); }
         r(INK, i, Math.min(a, b), 1, Math.abs(a - b) + 2);
       }
-      if (!on) { g.fillStyle = INK; drawText(g, 'Slide here to filter', Math.round((w - textWidth('Slide here to filter')) / 2), top + Math.round(H * 0.6)); }
+      if (!on) { g.fillStyle = INK; drawText(g, m.filter.hint, Math.round((w - textWidth(m.filter.hint)) / 2), top + Math.round(H * 0.6)); }
     } else if (m.wave) {
       const { buffer, line, from, to, id } = m.wave, key = id + '|' + from + '|' + to + '|' + w;
       if (key !== this.key) { this.key = key; this.cols = columns(buffer, line, from, to, w); }
@@ -173,6 +189,7 @@ export class Lcd {
     }
     for (const e of m.events) {
       if (e.t >= m.len) continue;
+      if (e.b === 2) { const X = Math.round(e.t / m.len * w); r(MID, X, sy + 12, Math.max(2, Math.min(w - X, Math.round(e.d / m.len * w))), 1); continue; } // punch-ins: a line along the bottom
       const X = Math.min(w - 3, Math.round(mod(place(e.t, m.quant[e.b], m.swing), m.len) / m.len * w));
       r(m.song || e.b === m.bank ? INK : MID, X, sy + (e.b ? 9 + (e.p >> 2) : e.p >> 1), 3, e.b ? 1 : 2);
     }
