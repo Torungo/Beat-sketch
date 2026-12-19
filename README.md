@@ -13,7 +13,7 @@ A pocket drum machine and sample chopper for iPhone. Plain HTML, CSS and JavaScr
 - **Pad** sets volume, pitch, reverse and one-shot or hold for the selected pad. Pitch also changes speed, like a classic sampler.
 - **Shorter drums**: in DRUMS, drag the ends of the waveform, or use Length on the Kit page. Tap the waveform to hear it, double-tap to get the whole sound back. Each kit keeps its own cuts.
 - **The Torungo skin** is the first choice in Settings. The drawing and the logos in `skins/` are Torungo's own artwork and not free to reuse.
-- **Settings** (the sliders icon) changes the color of the device and of the screen, the tempo and kit that new projects start with, and vibration.
+- **Settings** (the sliders icon above the screen) changes the color of the device and of the screen, the tempo and kit that new projects start with, and vibration.
 - **Waveform**: in CHOP, drag near the start or end of the selected slice to move it. Tap a slice to select it. Zoom is at the top right of the screen.
 - A chop stops when another chop starts, unless they are pressed together. Drums never cut chops.
 - **Timing** sets length, quantize, swing and overdub. Quantize is separate for drums and chops and never alters what you played, so it can be changed or turned off later. Swing moves quantized hits.

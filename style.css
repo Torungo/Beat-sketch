@@ -3,7 +3,7 @@
   --key-down: #d3dada; --on: #23292c; --on-ink: #fff; --on-2: #c3cccf; --on-edge: #000; --tab: var(--ink-2); --tab-on: var(--ink);
   --paper: #cdd4d5; --line: #a3adb0; --danger: #a81c15; --bar: #1b2aa8; --lcd: #1b2aa8; --lcd-edge: #0d1556; --lcd-gap: rgba(27, 42, 168, .3);
   --bezel: #22272a; --rubber: #42484b; --rubber-edge: #292e30; --rubber-hi: #596063; --pad-ink: #edf1f1; --pad-num: #b9c2c5; --pad-off: #9aa4a7; --lamp-off: #1d2123; --now: #fff;
-  --mark: var(--bank); --link: var(--bar); --desk: #15181a; --brand: 0px; --foot: max(10px, env(safe-area-inset-bottom));
+  --mark: var(--bank); --link: var(--bar); --desk: #15181a; --air: max(0px, 12px - var(--clear)); /* keeps clear of #edge */ --brand: calc(20 * var(--u) + var(--air)); /* the strip above the screen, with the settings button */ --foot: max(10px, env(safe-area-inset-bottom));
   --drums: #ff9147; --chop: #55c3f2; --loops: #8ed27a; --rec: #d42a22;
   --bank: var(--drums); --u: 1px; --gap: calc(7 * var(--u)); --side: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
   --width: min(100vw, 460px); --sheet: min(100vw, 460px);
@@ -41,6 +41,7 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
 
 /* The dark panel runs up to the iPhone status bar. */
 #bezel {
+  position: relative;
   background: var(--bezel); border-radius: 0 0 16px 16px; min-height: 0;
   padding: var(--top) var(--side) 12px;
 }
@@ -59,13 +60,13 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
 
 #zoom { position: absolute; right: 0; top: 14px; width: 64px; height: 44px; z-index: 1; }
 
-#modes { display: flex; justify-content: space-between; gap: calc(8 * var(--u)); }
+#modes { display: flex; justify-content: space-between; gap: calc(14 * var(--u)); }
 #bank { display: flex; flex: 0 0 41.5%; background: var(--bezel); border-radius: calc(8 * var(--u)); padding: calc(3 * var(--u)); }
 #bank button { flex: 1; border-radius: calc(6 * var(--u)); color: #c3cccf; font-size: calc(13 * var(--u)); }
 #bank button[aria-checked="true"] { background: var(--bank); color: #14181a; }
-#tabs { display: flex; flex: 1; min-width: 0; justify-content: space-between; max-width: calc(230 * var(--u)); }
+#tabs { display: flex; flex: 1; min-width: 0; justify-content: space-between; max-width: calc(236 * var(--u)); }
 #tabs button { flex: 0 0 auto; min-width: calc(22 * var(--u)); font-size: calc(13 * var(--u)); padding: 0; color: var(--tab); position: relative; }
-#gear { flex: 0 0 calc(32 * var(--u)); margin: 0 calc(-5 * var(--u)) 0 calc(-3 * var(--u)); display: grid; place-items: center; color: var(--tab); } #gear svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+#gear { position: absolute; z-index: 3; right: calc(var(--side) - 4 * var(--u)); top: calc(var(--top) - 42 * var(--u)); width: calc(44 * var(--u)); height: calc(40 * var(--u)); display: grid; place-items: center; color: #c3cccf; } #gear svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
 #app[data-bank="2"] #tabs [data-page="filter"] { order: 1; } #app[data-bank="2"] #tabs [data-page="file"] { order: 2; }
 #tabs button[aria-selected="true"] { color: var(--tab-on); }
 #tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: calc(4 * var(--u)); right: calc(4 * var(--u)); bottom: calc(4 * var(--u)); height: calc(3 * var(--u)); background: var(--tab-on); }
@@ -188,7 +189,7 @@ label.tick.tick { opacity: 1; }
 
 /* Computers and tablets: the device grows to fill the window. --u is what one point of the phone layout becomes. */
 @media (min-width: 480px) and (min-height: 480px) {
-  :root { --width: min(100vw - 32px, (100vh - 32px) * .53); --u: calc(var(--width) / 410); --side: calc(14 * var(--u)); --foot: calc(14 * var(--u)); --top: calc(14 * var(--u) + var(--brand)); --sheet: 460px; }
+  :root { --air: 0px; --width: min(100vw - 32px, (100vh - 32px) * .53); --u: calc(var(--width) / 410); --side: calc(14 * var(--u)); --foot: calc(14 * var(--u)); --top: calc(14 * var(--u) + var(--brand)); --sheet: 460px; }
   #edge { display: none; }
   html, body { background: var(--desk); }
   #app { inset: 16px 0; border-radius: calc(20 * var(--u)); box-shadow: 0 0 0 1px #000, 0 18px 50px rgba(0, 0, 0, .55); }
@@ -198,16 +199,17 @@ label.tick.tick { opacity: 1; }
   #projects { padding: 6vh 0; } #projects > div { border-radius: 16px; }
 }
 @media (min-width: 600px) and (min-height: 340px) and (min-aspect-ratio: 11/10) {
-  :root { --h: min(100vh - 40px, (100vw - 40px) * .56); --width: calc(var(--h) * 1.79); --u: calc(var(--h) / 560); --gap: calc(9 * var(--u)); --sheet: 460px; }
+  :root { --air: 0px; --h: min(100vh - 40px, (100vw - 40px) * .56); --width: calc(var(--h) * 1.79); --u: calc(var(--h) / 560); --gap: calc(9 * var(--u)); --sheet: 460px; }
   html, body { background: var(--desk); } #edge { display: none; }
   #app {
     inset: 0; margin: auto; height: var(--h); padding: calc(20 * var(--u)); border-radius: calc(22 * var(--u)); box-shadow: 0 0 0 1px #000, 0 18px 50px rgba(0, 0, 0, .55);
     grid-template: minmax(0, 1fr) calc(42 * var(--u)) calc(58 * var(--u)) calc(64 * var(--u)) / minmax(0, 1fr) calc(var(--h) - 40 * var(--u)); gap: calc(12 * var(--u)) calc(20 * var(--u));
   }
   #modes, #panel, #pads, #transport { margin: 0; }
-  #bezel { border-radius: calc(12 * var(--u)); padding: calc(16 * var(--u)) calc(12 * var(--u)); }
+  #bezel { border-radius: calc(12 * var(--u)); padding: calc(16 * var(--u) + var(--brand)) calc(12 * var(--u)) calc(16 * var(--u)); }
+  #gear { right: calc(8 * var(--u)); top: calc((16 * var(--u) + var(--brand) - 46 * var(--u)) / 2); }
   #pads { grid-area: 1 / 2 / 5 / 3; } #modes { grid-area: 2 / 1; } #panel { grid-area: 3 / 1; } #transport { grid-area: 4 / 1; }
-  #tabs { max-width: calc(250 * var(--u)); margin-right: auto; }
+  #tabs { max-width: calc(290 * var(--u)); }
   :is(#sheet, #get, #settings) { align-items: center; } :is(#sheet, #get, #settings) > div { border-radius: 16px; }
   #settings > div { padding-bottom: 20px; box-shadow: 0 12px 50px rgba(0, 0, 0, .6); }
   #settings { justify-items: end; padding-right: calc((100vw - var(--width)) / 2 + 24px); } /* leaves the screen in view */
@@ -229,16 +231,16 @@ label.tick.tick { opacity: 1; }
   --on: #53b3d5; --on-ink: #0a212a; --on-2: #0a212a; --on-edge: #2d83a1; --paper: #e8f1f4; --line: #b3cbd4; --bar: #e599d0; --link: #9c2f80;
   --drums: #99b3e5; --chop: #e599d0; --loops: #e5dd99; --desk: #061419;
   --rubber: #c3dae2; --rubber-edge: #86aab7; --rubber-hi: #dcebf0; --pad-ink: #295c6e; --pad-num: #295c6e; --pad-off: #4d7b8b; --lamp-off: #a3bfca; --now: #0a212a;
-  --brand: calc(36 * var(--u)); --inset: var(--side); --art: var(--width); --art-y: calc(var(--foot) + 63 * var(--u) - var(--side)); --drawing: url(skins/torungo-art.png); --pgap: calc(9 * var(--u));
+  --brand: calc(36 * var(--u) + var(--air)); --inset: var(--side); --art: var(--width); --art-y: calc(var(--foot) + 63 * var(--u) - var(--side)); --drawing: url(skins/torungo-art.png); --pgap: calc(9 * var(--u));
 }
 /* Deeper versions of the mode colors for thin outlines and lamps, which would vanish on the pale pads */
 [data-skin="torungo"] #app { --mark: #3f66bd; background: var(--drawing) right 0 bottom var(--art-y) / var(--art) var(--art) #103544; }
 [data-skin="torungo"] #app[data-bank="1"] { --mark: #b83f9b; }
 [data-skin="torungo"] #app[data-bank="2"] { --mark: #857511; }
-[data-skin="torungo"] #bezel { position: relative; }
-[data-skin="torungo"] #brand { display: block; position: absolute; left: 0; right: 0; top: calc(var(--top) - var(--brand) - 6 * var(--u)); height: calc(34 * var(--u)); background: url(skins/torungo-star.png) center / contain no-repeat; z-index: 2; pointer-events: none; }
-[data-skin="torungo"] #modes { background: var(--bezel); border-radius: calc(8 * var(--u)); }
-[data-skin="torungo"] #modes { gap: calc(6 * var(--u)); } [data-skin="torungo"] #bank { flex-basis: 40.5%; } [data-skin="torungo"] #gear { flex-basis: calc(30 * var(--u)); margin: 0; }
+[data-skin="torungo"] #brand { display: block; position: absolute; left: 0; right: 0; top: calc(var(--top) - 49 * var(--u)); height: calc(34 * var(--u)); background: url(skins/torungo-star.png) center / contain no-repeat; z-index: 2; pointer-events: none; }
+[data-skin="torungo"] #tabs { background: var(--bezel); border-radius: calc(8 * var(--u)); padding: 0 calc(10 * var(--u)); max-width: none; }
+[data-skin="torungo"] #modes { gap: calc(10 * var(--u)); } [data-skin="torungo"] #bank { flex-basis: 41%; }
+[data-skin="torungo"] #gear { color: var(--key); top: calc(var(--top) - 52 * var(--u)); }
 [data-skin="torungo"] #pads { gap: var(--pgap); }
 [data-skin="torungo"] .pad:not(.lit, .step) {
   --step: calc((var(--art) - 2 * var(--inset) + var(--pgap)) / 4);
@@ -246,11 +248,12 @@ label.tick.tick { opacity: 1; }
   background: var(--drawing) var(--at), var(--drawing) var(--at), var(--rubber);
 }
 [data-skin="torungo"] .pad.lit { box-shadow: inset 0 0 0 calc(2.5 * var(--u)) var(--mark); }
-@media (max-height: 700px) and (max-width: 479px) { [data-skin="torungo"] { --brand: calc(28 * var(--u)); --pgap: calc(7 * var(--u)); } [data-skin="torungo"] #brand { height: calc(28 * var(--u)); } }
+@media (max-height: 700px) and (max-width: 479px) { [data-skin="torungo"] { --brand: calc(28 * var(--u) + var(--air)); --pgap: calc(7 * var(--u)); } [data-skin="torungo"] #brand { top: calc(var(--top) - 41 * var(--u)); height: calc(28 * var(--u)); } [data-skin="torungo"] #gear { top: calc(var(--top) - 47 * var(--u)); } }
+@media (min-width: 480px) and (min-height: 480px) { [data-skin="torungo"] { --brand: calc(44 * var(--u)); } }
 @media (min-width: 600px) and (min-height: 340px) and (min-aspect-ratio: 11/10) {
-  [data-skin="torungo"] { --inset: calc(20 * var(--u)); --art: var(--h); --art-y: 0px; --pgap: calc(12 * var(--u)); --brand: calc(46 * var(--u)); }
-  [data-skin="torungo"] #bezel { padding-top: calc(16 * var(--u) + var(--brand)); }
-  [data-skin="torungo"] #brand { top: calc(10 * var(--u)); height: calc(44 * var(--u)); }
+  [data-skin="torungo"] { --inset: calc(20 * var(--u)); --art: var(--h); --art-y: 0px; --pgap: calc(12 * var(--u)); --brand: calc(50 * var(--u)); }
+  [data-skin="torungo"] #brand { top: calc(8 * var(--u)); height: calc(44 * var(--u)); }
+  [data-skin="torungo"] #gear { top: calc(10 * var(--u)); }
 }
 
 #turn { display: none; }
